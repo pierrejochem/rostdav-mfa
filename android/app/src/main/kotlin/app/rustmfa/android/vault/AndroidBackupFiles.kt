@@ -42,6 +42,15 @@ class AndroidBackupFiles(
             }
         }
 
+    override suspend fun isEmpty(uri: Uri): Boolean =
+        withContext(io) {
+            fileErrors {
+                declaredSize(uri)?.let { return@fileErrors it == 0L }
+                val input = resolver.openInputStream(uri) ?: throw IOException("the file cannot be opened")
+                input.use { it.read() == -1 }
+            }
+        }
+
     /** Best effort: a picker document goes through its provider, a `file:` URI is deleted directly; errors are swallowed. */
     override suspend fun delete(uri: Uri) {
         withContext(io) {

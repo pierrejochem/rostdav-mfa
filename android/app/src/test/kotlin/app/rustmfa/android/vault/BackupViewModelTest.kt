@@ -89,12 +89,15 @@ class BackupViewModelTest {
 
         var failWrite: IOException? = null
         var failDelete: IOException? = null
+        var existing: ByteArray = ByteArray(0)
         val deleted = mutableListOf<Uri>()
 
         override suspend fun write(uri: Uri, bytes: ByteArray) {
             failWrite?.let { throw it }
             written = bytes.copyOf()
         }
+
+        override suspend fun isEmpty(uri: Uri): Boolean = existing.isEmpty()
 
         override suspend fun delete(uri: Uri) {
             deleted += uri
@@ -295,6 +298,24 @@ class BackupViewModelTest {
         assertEquals(BackupState.Failed(R.string.backup_error_memory), vm.state.value)
         assertDeletedOnce()
         assertNull(files.written)
+    }
+
+    @Test fun `a failure before the write keeps an existing non-empty file the user chose to overwrite`() = runTest(main) {
+        openVault(github)
+        files.existing = "old backup".toByteArray()
+        val vm = BackupViewModel(gateway, files, prefs, { now }, io, exporter = { _, _ -> throw BackupFormatException(VaultBackup.KDF_OUT_OF_MEMORY) })
+        create(vm, "correct horse".toCharArray(), "correct horse".toCharArray())
+        assertEquals(BackupState.Failed(R.string.backup_error_memory), vm.state.value)
+        assertTrue(files.deleted.isEmpty(), "the old backup was deleted: ${files.deleted}")
+    }
+
+    @Test fun `a failure during the write deletes the file even when it held an older backup`() = runTest(main) {
+        openVault(github)
+        files.existing = "old backup".toByteArray()
+        files.failWrite = IOException("disk full")
+        val vm = viewModel()
+        create(vm, "correct horse".toCharArray(), "correct horse".toCharArray())
+        assertDeletedOnce()
     }
 
     @Test fun `a vault locked while the picker was open and a cancelled prompt delete the file and end Idle`() = runTest(main) {

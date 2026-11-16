@@ -93,6 +93,8 @@ class VaultViewModelTest {
 
         override suspend fun write(uri: Uri, bytes: ByteArray) = error("unused")
 
+        override suspend fun isEmpty(uri: Uri): Boolean = error("unused")
+
         override suspend fun delete(uri: Uri) = error("unused")
     }
 
@@ -580,6 +582,8 @@ class VaultViewModelTest {
         }
 
         override suspend fun write(uri: Uri, bytes: ByteArray) = error("unused")
+
+        override suspend fun isEmpty(uri: Uri): Boolean = error("unused")
 
         override suspend fun delete(uri: Uri) = error("unused")
     }

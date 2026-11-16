@@ -144,13 +144,14 @@ class BackupViewModel(
         }
         if (passphrase == null) {
             _state.value = BackupState.Failed(R.string.backup_error_again)
-            viewModelScope.launch { deleteQuietly(target) }
+            viewModelScope.launch { discard(target, writeStarted = false) }
             return
         }
         _state.value = BackupState.Working
-        work(passphrase, onFailure = { deleteQuietly(target) }) {
+        var writing = false
+        work(passphrase, onFailure = { discard(target, writeStarted = writing) }) {
             if (!ensureOpen()) {
-                deleteQuietly(target)
+                discard(target, writeStarted = false)
                 return@work BackupState.Idle
             }
             val accounts = gateway.accounts()
@@ -159,15 +160,21 @@ class BackupViewModel(
             } finally {
                 accounts.forEach { it.secret.fill(0) }
             }
+            writing = true
             files.write(target, bytes)
             prefs.lastBackupAt = clock()
             BackupState.Saved
         }
     }
 
-    private suspend fun deleteQuietly(target: Uri) {
+    /**
+     * Removes the document the picker handed over. Before the write starts only an empty one goes: the user may have
+     * chosen an existing backup to overwrite, and a failure that touched nothing must not destroy it. Once the write
+     * has started the old content is already truncated, so the leftover is deleted whatever it holds.
+     */
+    private suspend fun discard(target: Uri, writeStarted: Boolean) {
         try {
-            files.delete(target)
+            if (writeStarted || files.isEmpty(target)) files.delete(target)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

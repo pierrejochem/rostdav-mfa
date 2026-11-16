@@ -18,6 +18,9 @@ interface BackupFiles {
     /** Writes [bytes] as the whole file and flushes; an `IOException` when it cannot. */
     suspend fun write(uri: Uri, bytes: ByteArray)
 
+    /** True when the file holds no bytes; an `IOException` when that cannot be told. */
+    suspend fun isEmpty(uri: Uri): Boolean
+
     /** Deletes the file (a backup that could not be written); best effort, the caller ignores a failure. */
     suspend fun delete(uri: Uri)
 }
