@@ -75,6 +75,65 @@ class EncryptedSeedStoreTest {
     }
 
     @Test
+    fun existsIsFalseOnAFreshStore() = runTest {
+        assertFalse(store().exists())
+    }
+
+    @Test
+    fun existsIsTrueAfterASave() = runTest {
+        val s = store()
+        s.load()
+        s.save(accounts)
+        assertTrue(store().exists())
+    }
+
+    @Test
+    fun existsIsFalseAfterReset() = runTest {
+        val s = store()
+        s.load()
+        s.save(accounts)
+        s.reset()
+        assertFalse(s.exists())
+    }
+
+    @Test
+    fun existsIsTrueWhenTheBlobIsCorrupt() = runTest {
+        val s = store()
+        s.load()
+        s.save(accounts)
+        val b = blobs.bytes!!
+        b[b.size - 1] = (b[b.size - 1].toInt() xor 1).toByte()
+        assertTrue(store().exists())
+    }
+
+    @Test
+    fun existsIsTrueWhenTheBlobStoreReportsTheFileCorrupt() = runTest {
+        // a blob store whose file cannot even be read as a blob (the Android store reports a broken file this way)
+        val broken = object : BlobStore {
+            override suspend fun read(): ByteArray? = throw VaultCorruptException()
+
+            override suspend fun write(bytes: ByteArray) = error("unused")
+
+            override suspend fun clear() = error("unused")
+        }
+        assertTrue(EncryptedSeedStore(FakeKeyWrapper(), broken).exists())
+    }
+
+    @Test
+    fun existsDoesNotTouchTheKeyWrapper() = runTest {
+        val s = store()
+        s.load()
+        s.save(accounts)
+        val creates = keys.createCalls
+        val unwraps = keys.unwrapCalls
+        keys.authOpen = false
+        assertTrue(store().exists())
+        assertEquals(creates, keys.createCalls)
+        assertEquals(unwraps, keys.unwrapCalls)
+        assertFalse(EncryptedSeedStore(FakeKeyWrapper(), MemoryBlobStore()).exists())
+    }
+
+    @Test
     fun flippedByteIsCorrupt() = runTest {
         val s = store()
         s.load()

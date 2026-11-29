@@ -33,6 +33,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -44,6 +46,23 @@ import app.rustmfa.android.ui.ApproveViewModel
 import app.rustmfa.android.ui.OnboardingScreen
 import app.rustmfa.android.ui.OnboardingViewModel
 import app.rustmfa.android.ui.RustMfaTheme
+import app.rustmfa.android.ui.vault.AccountActions
+import app.rustmfa.android.ui.vault.AccountsSection
+import app.rustmfa.android.ui.vault.NewVaultDialog
+import app.rustmfa.android.ui.vault.SecureWhile
+import app.rustmfa.android.ui.vault.VaultDest
+import app.rustmfa.android.ui.vault.vaultGraph
+import app.rustmfa.android.vault.BackupViewModel
+import app.rustmfa.android.ui.backupSubtitle
+import app.rustmfa.android.vault.BiometricUnlocker
+import app.rustmfa.android.vault.VaultEvent
+import app.rustmfa.android.vault.toastMessage
+import app.rustmfa.android.vault.VaultUiState
+import app.rustmfa.android.vault.VaultViewModel
+import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val openChallenge = mutableStateOf<String?>(null)
@@ -53,6 +72,20 @@ class MainActivity : FragmentActivity() {
     private var sessionJob: Job? = null
     private val sessionEnd = SessionEndGate()
     private val sessionEnded = mutableStateOf(false)
+
+    /** Activity scoped: the vault state, the ticker and the lifecycle hooks. */
+    private val vault: VaultViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                val app = AppContainer.get(applicationContext)
+                // the session's auto-lock is on the monotonic clock (AppContainer); codes and prefs need wall time
+                VaultViewModel(app.vault, System::currentTimeMillis, app.clipboard, app.vaultPrefs, app.backupFiles, app.appScope)
+            }
+        }
+    }
+
+    /** This activity's prompt; onStop removes it only if a newer activity has not put its own in place. */
+    private val authenticator: suspend () -> Unit = { withContext(Dispatchers.Main) { BiometricUnlocker(this@MainActivity).authenticate() } }
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshNotificationState() }
@@ -82,10 +115,17 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         poller?.setForeground(true)
+        // the prompt needs a started activity and the main thread
+        AppContainer.get(applicationContext).authenticator = authenticator
+        vault.appReturned()
     }
 
     override fun onStop() {
         poller?.setForeground(false)
+        vault.appLeft()
+        // after restartFresh() the new activity has already started (and set its own) when this one stops
+        val app = AppContainer.get(applicationContext)
+        if (app.authenticator === authenticator) app.authenticator = AppContainer.NO_AUTHENTICATOR
         super.onStop()
     }
 
@@ -137,6 +177,20 @@ class MainActivity : FragmentActivity() {
             }
         }
         setContent {
+            val vaultState by vault.state.collectAsState()
+            val showNudge by vault.showNudge.collectAsState()
+            var menuId by rememberSaveable { mutableStateOf<String?>(null) }
+            var askNewVault by rememberSaveable { mutableStateOf(false) }
+            SecureWhile(vaultState is VaultUiState.Unlocked || vaultState == VaultUiState.Empty)
+            LaunchedEffect(Unit) {
+                vault.events.collect { e ->
+                    when (e) {
+                        // Android 13+ confirms a copy itself
+                        VaultEvent.Copied -> if (Build.VERSION.SDK_INT < 33) Toast.makeText(this@MainActivity, R.string.vault_copied, Toast.LENGTH_SHORT).show()
+                        else -> e.toastMessage()?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
             RustMfaTheme {
                 // null while the store is read; the start destination is chosen once
                 var loaded by remember { mutableStateOf<Pair<Boolean, Enrollment?>?>(null) }
@@ -146,6 +200,24 @@ class MainActivity : FragmentActivity() {
                 }
                 loaded?.let { (enrolled, enrollment) ->
                     val nav = rememberNavController()
+                    val scope = rememberCoroutineScope()
+                    var opening by remember { mutableStateOf(false) }
+                    val backupFactory = remember {
+                        viewModelFactory { initializer { BackupViewModel(app.vault, app.backupFiles, app.vaultPrefs, System::currentTimeMillis) } }
+                    }
+                    // unlock first (the prompt creates the vault on first use); a cancelled prompt stays here
+                    val openAdd: () -> Unit = {
+                        if (!opening) {
+                            opening = true
+                            scope.launch {
+                                try {
+                                    if (vault.ensureUnlocked()) nav.navigate(VaultDest.ADD) { launchSingleTop = true }
+                                } finally {
+                                    opening = false
+                                }
+                            }
+                        }
+                    }
                     LaunchedEffect(enrollment) { if (enrollment != null && !enrollment.needsReconnect) startSession(app, enrollment) }
                     val wanted = openChallenge.value
                     LaunchedEffect(wanted, enrolled) {
@@ -169,11 +241,46 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         home = { onOpen, onSeeAll ->
-                            HomeScreen(enrollment?.server ?: "", pendingList.value, notificationsOff.value, onOpen, onSeeAll)
+                            AccountActions(
+                                state = vaultState,
+                                openId = menuId,
+                                onClose = { menuId = null },
+                                onCopy = vault::copy,
+                                onGenerate = vault::generateHotp,
+                                onUpdate = vault::updateAccount,
+                                onDelete = vault::deleteAccount,
+                            )
+                            HomeScreen(enrollment?.server ?: "", pendingList.value, notificationsOff.value, onOpen, onSeeAll) {
+                                AccountsSection(
+                                    state = vaultState,
+                                    showNudge = showNudge,
+                                    onUnlock = vault::unlock,
+                                    onLock = vault::lock,
+                                    onAdd = openAdd,
+                                    onCopy = vault::copy,
+                                    onGenerate = vault::generateHotp,
+                                    onOpenMenu = { menuId = it },
+                                    onBackup = { nav.navigate(Dest.backup()) { launchSingleTop = true } },
+                                    onDismissNudge = vault::dismissNudge,
+                                    onRestore = { nav.navigate(VaultDest.RESTORE) { launchSingleTop = true } },
+                                    onNewVault = { askNewVault = true },
+                                )
+                            }
+                            if (askNewVault && vaultState == VaultUiState.NeedsReset) {
+                                NewVaultDialog(
+                                    onConfirm = {
+                                        askNewVault = false
+                                        vault.startNewVault()
+                                    },
+                                    onDismiss = { askNewVault = false },
+                                )
+                            }
                         },
                         requests = { onOpen -> RequestsScreen(pendingList.value, onOpen) },
                         enrolled = enrolled,
                         pendingCount = pendingList.value.size,
+                        vaultGraph = { n -> vaultGraph(n, vault, backupFactory) },
+                        backupSubtitle = { backupSubtitle(this@MainActivity, app.vaultPrefs.lastBackupAt) },
                         server = enrollment?.server ?: "",
                         version = BuildConfig.VERSION_NAME,
                         onboarding = { onDone0 ->
@@ -184,6 +291,7 @@ class MainActivity : FragmentActivity() {
                                     val e = runCatching { app.store.load() }.getOrNull()
                                     loaded = (e != null) to e
                                     if (e != null) startSession(app, e)
+                                    vault.refresh()
                                     onDone0()
                                 }
                             }
