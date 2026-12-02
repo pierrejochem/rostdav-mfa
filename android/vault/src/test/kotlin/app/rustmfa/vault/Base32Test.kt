@@ -44,4 +44,17 @@ class Base32Test {
     fun decodeRejectsOtherCharacters() {
         assertFailsWith<IllegalArgumentException> { Base32.decode("MZ1W") }
     }
+
+    @Test
+    fun paddingOnlyAtTheEnd() {
+        assertFailsWith<IllegalArgumentException> { Base32.decode("MZ=XW6") }
+        assertContentEquals("foo".toByteArray(), Base32.decode("MZXW6==="))
+    }
+
+    @Test
+    fun invalidLengthIsRejected() {
+        for (text in listOf("M", "MZX", "MZXW6Y")) {
+            assertFailsWith<IllegalArgumentException>(text) { Base32.decode(text) }
+        }
+    }
 }
