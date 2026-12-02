@@ -474,4 +474,20 @@ class EncryptedSeedStoreTest {
         assertEquals(1, keys.destroyCalls)
         assertZero(keys.createdArg!!)
     }
+
+    @Test
+    fun failedLoadDropsTheEarlierKey() = runTest {
+        val first = store()
+        first.load()
+        first.save(accounts)
+        first.lock()
+        val s = store()
+        assertEquals(accounts, s.load())
+        val earlier = keys.unwrapped.single()
+        keys.authOpen = false
+        assertFailsWith<VaultAuthRequiredException> { s.load() }
+        assertFailsWith<VaultLockedException> { s.save(emptyList()) }
+        assertEquals(1, blobs.writes)
+        assertZero(earlier)
+    }
 }
