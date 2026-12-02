@@ -20,6 +20,15 @@ class OtpTest {
     }
 
     @Test
+    fun hotpRejectsOtherDigitCounts() {
+        assertFailsWith<IllegalArgumentException> { Otp.hotp(sha1, OtpAlgorithm.SHA1, 7, 0) }
+        assertFailsWith<IllegalArgumentException> { Otp.hotp(sha1, OtpAlgorithm.SHA1, 0, 0) }
+        assertEquals("755224", Otp.hotp(sha1, OtpAlgorithm.SHA1, 6, 0))
+        // RFC 4226 Appendix D: counter 0 truncates to 1284755224.
+        assertEquals("84755224", Otp.hotp(sha1, OtpAlgorithm.SHA1, 8, 0))
+    }
+
+    @Test
     fun totpMatchesRfc6238() {
         val table = listOf(
             59L to listOf("94287082", "46119246", "90693936"),
@@ -43,6 +52,12 @@ class OtpTest {
         assertEquals(1, Otp.secondsLeft(30, 59))
         assertEquals(30, Otp.secondsLeft(30, 60))
         assertEquals(29, Otp.secondsLeft(30, 61))
+    }
+
+    @Test
+    fun secondsLeftForNegativeEpoch() {
+        assertEquals(1, Otp.secondsLeft(30, -1))
+        assertEquals(30, Otp.secondsLeft(30, -30))
     }
 
     @Test
