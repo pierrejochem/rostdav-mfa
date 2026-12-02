@@ -14,10 +14,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 class VaultRepositoryTest {
     private val events = mutableListOf<String>()
@@ -122,6 +125,17 @@ class VaultRepositoryTest {
         assertTrue(session.isUnlocked)
     }
 
+    @Test
+    fun `reset cancels a waiting unlock`() = runTest {
+        val repo = repository(authenticate = { awaitCancellation() })
+        val unlocking = async { repo.unlock() }
+        runCurrent()
+        withTimeout(1_000) { repo.reset() }
+        assertFailsWith<CancellationException> { unlocking.await() }
+        assertFalse(session.isUnlocked)
+        assertEquals(listOf("store.reset"), events)
+    }
+
     /** In-memory Keystore stand-in: the key bytes themselves play the wrapped key. */
     private class MemoryKeys : KeyWrapper {
         var key: ByteArray? = null
@@ -201,7 +215,7 @@ class VaultRepositoryTest {
         authGate.complete(Unit)
         runCurrent()
         clearGate.complete(Unit)
-        unlocking.await()
+        unlocking.join()
         resetting.await()
         blobs.clearGate = null
 
