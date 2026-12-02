@@ -3,6 +3,7 @@ package app.rustmfa.android.vault
 import android.app.KeyguardManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -80,8 +81,9 @@ class KeystoreKeyWrapperTest {
         assertEquals(256, info.keySize)
         assertTrue(info.isUserAuthenticationRequired)
         assertFalse(info.isInvalidatedByBiometricEnrollment)
+        // the window is checked on every API level; the authenticator types exist from API 30
+        assertEquals(10, info.userAuthenticationValidityDurationSeconds)
         if (Build.VERSION.SDK_INT >= 30) {
-            assertEquals(10, info.userAuthenticationValidityDurationSeconds)
             assertEquals(
                 KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
                 info.userAuthenticationType,
@@ -91,6 +93,8 @@ class KeystoreKeyWrapperTest {
 
     @Test
     fun createWithoutAuthenticationThrowsAuthRequiredAndLeavesNoKey() = runBlocking {
+        // a recent unlock would leave the window open and let create succeed; wait past the 10 s window first
+        SystemClock.sleep(11_000)
         assertFailsWith<VaultAuthRequiredException> { wrapper.create(ByteArray(32)) }
         assertFalse(wrapper.hasKey())
         assertFalse(keyStore().containsAlias(ALIAS))

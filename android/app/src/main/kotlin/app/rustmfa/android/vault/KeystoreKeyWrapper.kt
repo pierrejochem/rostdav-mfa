@@ -14,6 +14,7 @@ import app.rustmfa.vault.VaultCorruptException
 import app.rustmfa.vault.VaultKeyLostException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -39,13 +40,24 @@ class KeystoreKeyWrapper(
         if (ks.containsAlias(alias)) ks.deleteEntry(alias)
     }
 
-    /** Generates (or replaces) the auth-bound key, in StrongBox when the device has one. */
-    internal fun generateKey(): SecretKey =
+    /**
+     * Generates (or replaces) the auth-bound key, in StrongBox when the device has one. Some devices report a
+     * missing or unusable StrongBox as a [ProviderException] or another [GeneralSecurityException] rather than
+     * [StrongBoxUnavailableException], so any of these falls back to a key outside StrongBox. The fallback's own
+     * failures propagate.
+     */
+    internal fun generateKey(): SecretKey {
         try {
-            generate(spec().setIsStrongBoxBacked(true).build())
+            return generate(spec().setIsStrongBoxBacked(true).build())
         } catch (e: StrongBoxUnavailableException) {
-            generate(spec().build())
+            // fall through
+        } catch (e: ProviderException) {
+            // fall through
+        } catch (e: GeneralSecurityException) {
+            // fall through
         }
+        return generate(spec().build())
+    }
 
     private fun spec(): KeyGenParameterSpec.Builder =
         KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -94,8 +106,12 @@ class KeystoreKeyWrapper(
             ciphertext.fill(0)
             wrapped.write(out)
         } catch (e: Exception) {
-            // never leave a key without its wrapped data key
-            deleteKey()
+            // never leave a key without its wrapped data key; a failure here must not hide the original error
+            try {
+                deleteKey()
+            } catch (d: Exception) {
+                e.addSuppressed(d)
+            }
             if (e.has<UserNotAuthenticatedException>() || e.has<KeyPermanentlyInvalidatedException>()) {
                 throw VaultAuthRequiredException()
             }
@@ -134,8 +150,8 @@ class KeystoreKeyWrapper(
         }
 
     override suspend fun destroy(): Unit = withContext(Dispatchers.IO) {
-        deleteKey()
-        wrapped.clear()
+        // the stored bytes are cleared even when the key cannot be deleted
+        runBoth({ deleteKey() }, { wrapped.clear() })
     }
 
     private companion object {
@@ -149,8 +165,37 @@ class KeystoreKeyWrapper(
 
 private const val MAX_CAUSES = 16
 
-private inline fun <reified T : Throwable> Throwable.has(): Boolean =
-    generateSequence(this) { it.cause.takeIf { c -> c !== it } }.take(MAX_CAUSES).any { it is T }
+/**
+ * Runs [first], then [second] even when [first] throws. When both throw, the first error is thrown with the second
+ * suppressed on it (a plain `try`/`finally` would lose the first).
+ */
+internal suspend fun runBoth(first: suspend () -> Unit, second: suspend () -> Unit) {
+    try {
+        first()
+    } catch (e: Throwable) {
+        try {
+            second()
+        } catch (s: Throwable) {
+            e.addSuppressed(s)
+        }
+        throw e
+    }
+    second()
+}
+
+private fun Throwable.chain(): Sequence<Throwable> =
+    generateSequence(this) { it.cause.takeIf { c -> c !== it } }.take(MAX_CAUSES)
+
+private inline fun <reified T : Throwable> Throwable.has(): Boolean = chain().any { it is T }
+
+/**
+ * True when the cause chain holds an [android.security.KeyStoreException] that the Keystore marks as transient
+ * (API 33+), such as a busy or temporarily unavailable Keystore. Below API 33 there is no such flag: false.
+ */
+internal fun isTransientKeystoreFailure(t: Throwable): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    return t.chain().any { it is android.security.KeyStoreException && it.isTransientFailure }
+}
 
 /**
  * Maps a failure of `unwrap` to the vault's exceptions; anything unrecognised is returned unchanged, for the caller
@@ -158,9 +203,19 @@ private inline fun <reified T : Throwable> Throwable.has(): Boolean =
  * `Cipher.init`, but it can arrive as the cause of another exception, so the cause chain is searched.
  * A tag mismatch means the stored bytes were not wrapped by this key: the data key is unrecoverable, and so is a key
  * the Keystore reports as invalidated or unrecoverable.
+ *
+ * Before API 29 the Keystore can report a closed window on `doFinal` as [javax.crypto.IllegalBlockSizeException]
+ * instead, so on [sdkInt] 28 and below that also asks for authentication. A failure the Keystore marks as transient
+ * ([isTransient]) is returned unchanged rather than treated as a lost key, so a retry can still succeed.
  */
-internal fun mapUnwrapFailure(e: Exception): Exception = when {
+internal fun mapUnwrapFailure(
+    e: Exception,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    isTransient: (Throwable) -> Boolean = ::isTransientKeystoreFailure,
+): Exception = when {
     e.has<UserNotAuthenticatedException>() -> VaultAuthRequiredException()
+    sdkInt <= Build.VERSION_CODES.P && e.has<javax.crypto.IllegalBlockSizeException>() -> VaultAuthRequiredException()
+    isTransient(e) -> e
     e.has<KeyPermanentlyInvalidatedException>() -> VaultKeyLostException()
     e.has<javax.crypto.AEADBadTagException>() -> VaultKeyLostException()
     // keystore2 (API 31+) can report a key invalidated by removing the lock screen this way, from getKey
