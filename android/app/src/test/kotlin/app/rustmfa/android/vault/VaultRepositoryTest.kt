@@ -115,7 +115,7 @@ class VaultRepositoryTest {
         events.clear()
         repo.reset()
         assertFalse(session.isUnlocked)
-        assertEquals(listOf("store.lock", "store.reset"), events)
+        assertEquals(listOf("store.reset"), events)
         events.clear()
         repo.unlock()
         assertEquals(listOf("auth", "load"), events)
