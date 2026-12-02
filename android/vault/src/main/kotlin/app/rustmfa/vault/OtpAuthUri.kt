@@ -2,6 +2,9 @@ package app.rustmfa.vault
 
 import app.rustmfa.vault.OtpAuthException.Reason
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 object OtpAuthUri {
     private const val SCHEME = "otpauth://"
@@ -75,7 +78,9 @@ object OtpAuthUri {
         } else {
             name = percentDecode(labelText)
         }
-        params["issuer"]?.let { issuer = it }
+        if (name.isEmpty()) throw OtpAuthException(Reason.MissingLabel)
+        // An empty issuer parameter says nothing; it does not erase the issuer prefix in the label.
+        params["issuer"]?.takeIf { it.isNotEmpty() }?.let { issuer = it }
 
         return OtpAccount(newId(), type, issuer, name, secret, algorithm, digits, period, counter)
     }
@@ -98,7 +103,11 @@ object OtpAuthUri {
         return sb.toString()
     }
 
-    /** Percent-decodes [text] as UTF-8; with [plusIsSpace] (query values only) a '+' is a space, a real plus is %2B. */
+    /**
+     * Percent-decodes [text] as UTF-8; with [plusIsSpace] (query values only) a '+' is a space, a real plus is %2B.
+     * A '%' not followed by two ASCII hex digits stays literal. A lone surrogate in [text] or decoded bytes that are
+     * not valid UTF-8 throw [Reason.BadEncoding] instead of turning into replacement characters.
+     */
     private fun percentDecode(text: String, plusIsSpace: Boolean = false): String {
         val out = ByteArrayOutputStream()
         var i = 0
@@ -112,15 +121,30 @@ object OtpAuthUri {
                 i++
             } else {
                 val cp = text.codePointAt(i)
+                if (cp in 0xD800..0xDFFF) { // codePointAt returns a surrogate only when it is unpaired
+                    throw OtpAuthException(Reason.BadEncoding)
+                }
                 out.write(String(Character.toChars(cp)).toByteArray(Charsets.UTF_8))
                 i += Character.charCount(cp)
             }
         }
-        // Not out.toString(Charsets.UTF_8): that resolves to a JDK member Android has only since API 33.
-        return String(out.toByteArray(), Charsets.UTF_8)
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            decoder.decode(ByteBuffer.wrap(out.toByteArray())).toString()
+        } catch (e: CharacterCodingException) {
+            throw OtpAuthException(Reason.BadEncoding)
+        }
     }
 
-    private fun hex(c: Char): Int = Character.digit(c, 16)
+    /** ASCII hex only: Character.digit would also accept other scripts' digits, such as Arabic-Indic ones. */
+    private fun hex(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
+    }
 
     private fun percentEncode(text: String): String {
         val sb = StringBuilder()

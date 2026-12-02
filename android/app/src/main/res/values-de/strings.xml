@@ -97,6 +97,7 @@
     <string name="otpauth_error_secret">Der geheime Schlüssel fehlt oder ist ungültig.</string>
     <string name="otpauth_error_settings">Diese Code-Einstellungen werden nicht unterstützt.</string>
     <string name="otpauth_error_counter">Der Zähler fehlt.</string>
+    <string name="otpauth_error_label">Der Code enthält keinen Kontonamen.</string>
     <string name="vault_error_generic">Etwas ist schiefgelaufen. Bitte erneut versuchen.</string>
     <plurals name="home_pending_count">
         <item quantity="one">%1$d Anmeldeanfrage wartet</item>

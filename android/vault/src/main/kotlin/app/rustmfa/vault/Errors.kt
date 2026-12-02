@@ -12,6 +12,8 @@ class OtpAuthException(val reason: Reason) : Exception("invalid otpauth URI: $re
         MissingCounter,
         BadCounter,
         BadAlgorithm,
+        MissingLabel,
+        BadEncoding,
     }
 }
 
