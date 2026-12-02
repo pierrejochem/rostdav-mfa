@@ -17,9 +17,14 @@ data class ImportResult(val added: Int, val skipped: Int)
  * committed to memory only after its save succeeded, so a failed save leaves the previous list in place.
  * Mutations are serialized by a coroutine [Mutex] (held across the save, which is fine: the monitor is the one
  * that must not be). [lock], [appLeft], [appReturned], [accounts] and [code] never take it. A mutation records the
- * generation before queueing, so one that waited while [lock] ran fails without calling the store.
+ * generation before queueing, so one that waited while [lock] ran fails without calling the store. [open] also
+ * increments the generation, so a mutation in flight while the vault is reopened fails the same way and cannot
+ * replace the reopened list. If [lock] runs while a save is in flight, the operation throws [VaultLockedException]
+ * even when the store finished writing; the change is then on disk and appears at the next [open].
  *
- * The session owns its secret arrays: secrets are copied in and out, and zeroed on [lock].
+ * The session owns its secret arrays: secrets are copied in and out, and zeroed on [lock]. The lists the store
+ * returns from [SeedStore.load] and the copies handed to [SeedStore.save] are zeroed once the call returns, so
+ * a store must copy what it keeps.
  */
 class VaultSession(
     private val store: SeedStore,
@@ -38,12 +43,17 @@ class VaultSession(
     suspend fun open() {
         val gen = synchronized(monitor) { generation }
         val loaded = store.load()
-        val owned = loaded.map { it.owned() }
+        val owned = try {
+            loaded.map { it.owned() }
+        } finally {
+            loaded.zero()
+        }
         synchronized(monitor) {
             if (generation != gen) {
                 owned.zero()
                 throw VaultLockedException()
             }
+            generation++
             current?.zero()
             current = owned
             leftAt = null
@@ -54,7 +64,12 @@ class VaultSession(
 
     suspend fun add(account: OtpAccount): OtpAccount {
         val created = account.owned().copy(id = newId())
-        mutate { it + created }
+        try {
+            mutate { it + created }
+        } catch (e: Throwable) {
+            created.secret.fill(0)
+            throw e
+        }
         return created.owned()
     }
 
@@ -117,7 +132,7 @@ class VaultSession(
 
     fun appLeft() {
         synchronized(monitor) {
-            if (current != null) leftAt = clock()
+            if (current != null && leftAt == null) leftAt = clock()
         }
     }
 
@@ -131,23 +146,29 @@ class VaultSession(
     }
 
     fun lock() {
-        synchronized(monitor) {
-            generation++
-            current?.zero()
-            current = null
-            leftAt = null
-        }
+        lockState()
         store.lock()
     }
 
     /**
      * Locks the session and deletes the stored vault and its key; the next [open] starts an empty vault.
      * Takes no mutation lock, so it is never stuck behind a save; mutations in flight or queued fail with
-     * [VaultLockedException] through the generation, as with [lock].
+     * [VaultLockedException] through the generation, as with [lock]. The store is not locked separately:
+     * [SeedStore.reset] locks it itself.
      */
     suspend fun reset() {
-        lock()
+        lockState()
         store.reset()
+    }
+
+    /** The in-memory part of [lock]: invalidates in-flight operations and zeroes the session's arrays. */
+    private fun lockState() {
+        synchronized(monitor) {
+            generation++
+            current?.zero()
+            current = null
+            leftAt = null
+        }
     }
 
     /**
@@ -171,12 +192,15 @@ class VaultSession(
                 snapshot.zero()
                 return
             }
+            val toSave = next.map { it.owned() }
             try {
-                store.save(next.map { it.owned() })
+                store.save(toSave)
             } catch (e: Throwable) {
                 next.zero()
                 snapshot.zero()
                 throw e
+            } finally {
+                toSave.zero()
             }
             synchronized(monitor) {
                 if (generation != gen || current == null) {
