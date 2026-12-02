@@ -122,6 +122,7 @@ class OtpAuthUriTest {
         assertContentEquals(Base32.decode("JBSWY3DP"), a.secret)
         val b = parse("otpauth://totp/x?secret=jbsw y3dp")
         assertContentEquals(Base32.decode("JBSWY3DP"), b.secret)
+        assertContentEquals(byteArrayOf(0x48, 0x65, 0x6c, 0x6c, 0x6f), a.secret)
     }
 
     @Test fun readsOptionalParameters() {
@@ -223,5 +224,55 @@ class OtpAuthUriTest {
     @Test fun percentEncodedEmojiDecodes() {
         val a = parse("otpauth://totp/%F0%9F%94%92:x?secret=$s")
         assertEquals("\uD83D\uDD12", a.issuer)
+    }
+
+    @Test fun emptyIssuerParameterKeepsThePathIssuer() {
+        assertEquals("ACME", parse("otpauth://totp/ACME:alice?secret=$s&issuer=").issuer)
+    }
+
+    @Test fun emptyLabelIsRejected() {
+        assertEquals(OtpAuthException.Reason.MissingLabel, reason("otpauth://totp/?secret=$s"))
+        assertEquals(OtpAuthException.Reason.MissingLabel, reason("otpauth://totp/ACME:?secret=$s"))
+        assertEquals(OtpAuthException.Reason.MissingLabel, reason("otpauth://totp/ACME:%20%20?secret=$s"))
+    }
+
+    @Test fun nonAsciiDigitsAreNotHex() {
+        assertEquals("a%١١", parse("otpauth://totp/a%١١?secret=$s").label)
+    }
+
+    @Test fun loneSurrogateIsRejected() {
+        assertEquals(OtpAuthException.Reason.BadEncoding, reason("otpauth://totp/a\uD800b?secret=$s"))
+    }
+
+    @Test fun malformedUtf8IsRejected() {
+        assertEquals(OtpAuthException.Reason.BadEncoding, reason("otpauth://totp/a%C3?secret=$s"))
+        assertEquals(OtpAuthException.Reason.BadEncoding, reason("otpauth://totp/a%FF?secret=$s"))
+    }
+
+    @Test fun malformedPercentSequencesStayLiteral() {
+        assertEquals("a%G1", parse("otpauth://totp/a%G1?secret=$s").label)
+        assertEquals("a%4", parse("otpauth://totp/a%4?secret=$s").label)
+    }
+
+    @Test fun multibyteRoundTrip() {
+        val a = OtpAccount("id", OtpType.TOTP, "Café", "zoë", byteArrayOf(1, 2, 3, 4, 5))
+        assertEquals(a, parse(OtpAuthUri.build(a)))
+    }
+
+    @Test fun firstDuplicateParameterWins() {
+        assertEquals(8, parse("otpauth://totp/x?secret=$s&digits=8&digits=6").digits)
+    }
+
+    @Test fun hotpBuildRoundTrip() {
+        val a = OtpAccount("id", OtpType.HOTP, "Acme", "bob", byteArrayOf(1, 2, 3, 4, 5), counter = 42)
+        val b = parse(OtpAuthUri.build(a))
+        assertEquals(OtpType.HOTP, b.type)
+        assertEquals(42L, b.counter)
+        assertEquals(a, b)
+    }
+
+    @Test fun emptyIssuerWithColonInLabel() {
+        val a = OtpAccount("id", OtpType.TOTP, "", "a:b", byteArrayOf(1, 2, 3, 4, 5))
+        assertEquals(a, parse(OtpAuthUri.build(a)))
     }
 }
