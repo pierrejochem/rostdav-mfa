@@ -51,6 +51,117 @@ class VaultBackupTest {
             "\"enc\":{\"alg\":\"$encAlg\",\"nonce\":\"$nonce\"},\"data\":\"$data\"}").toByteArray()
     }
 
+    /** Fast test KDF: SHA-256 of password and salt; ignores m, t and p. Counts its calls. */
+    private class CountingKdf {
+        var calls = 0
+        val kdf: BackupKdf = { password, salt, _, _, _, length ->
+            calls++
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            digest.update(password)
+            digest.update(salt)
+            digest.digest().copyOf(length)
+        }
+    }
+
+    private val fixtureAccount = OtpAccount(
+        id = "fixture-1", type = OtpType.TOTP, issuer = "Example", label = "alice@example.com",
+        secret = Base32.decode("JBSWY3DPEHPK3PXP"),
+    )
+
+    /** Written by the release before the stricter parser: export with [CountingKdf], m = 64, t = 1, "correct horse". */
+    private val currentReleaseFile =
+        "{\"app\":\"rostdav-mfa\",\"v\":1,\"kdf\":{\"alg\":\"argon2id\",\"m\":64,\"t\":1,\"p\":1,\"salt\":\"SXPjlTjBAPqDmj710ICw/g==\"},\"enc\":{\"alg\":\"aes-256-gcm\",\"nonce\":\"+3lIYfAiyXjAxIPW\"},\"data\":\"vtbvX6rNzyQVVljofYjH2BKgYkQS9JrIsHihvmX+Owk+IYlRRxYkhw1nSjDrsZr7sF0v9aDRxw4kl60oxkfV75Psqnub7xJ375RcK5DmY7VMCyxjvhp+mvlp59YaWfQ1lLfGADZGI3iXKl/R6RoHeFpC6QyPutEyvmwx0MmpLM99PEP4y+V1u4tcKoKeaFDGM1m5PiQcai2VK8HNRRtuDNuCsprRR+IsSD52kZeIGt+4NhVVjSF5j+bzcwCE7ugXckUjgbdI\"}"
+
+    private fun fixtureWith(from: String, to: String): ByteArray {
+        assertTrue(currentReleaseFile.contains(from), "fixture lacks $from")
+        return currentReleaseFile.replace(from, to).toByteArray()
+    }
+
+    private fun assertFormatErrorWithoutKdf(bytes: ByteArray, passphrase: CharArray = pass): BackupFormatException {
+        val counting = CountingKdf()
+        val e = assertFailsWith<BackupFormatException> { VaultBackup.import(bytes, passphrase, counting.kdf) }
+        assertEquals(0, counting.calls, "KDF ran")
+        return e
+    }
+
+    @Test
+    fun currentReleaseFileStillImports() {
+        assertEquals(listOf(fixtureAccount), VaultBackup.import(currentReleaseFile.toByteArray(), pass, CountingKdf().kdf))
+    }
+
+    @Test
+    fun loneSurrogatePassphraseIsAFormatError() {
+        val bad = charArrayOf('a', 'b', 'c', 'd', 'e', 'f', 'g', '\uD800')
+        val onExport = assertFailsWith<BackupFormatException> {
+            VaultBackup.export(listOf(totp), bad, SecureRandom(), 64, 1, CountingKdf().kdf)
+        }
+        assertEquals("passphrase contains an invalid character", onExport.message)
+        val onImport = assertFailsWith<BackupFormatException> {
+            VaultBackup.import(currentReleaseFile.toByteArray(), bad, CountingKdf().kdf)
+        }
+        assertEquals("passphrase contains an invalid character", onImport.message)
+    }
+
+    @Test
+    fun shortDataIsRejectedBeforeTheKdf() {
+        val obj = parse(hostile())
+        val short = obj.with("data", JsonPrimitive(Base64.getEncoder().encodeToString(ByteArray(15))))
+        assertEquals("data is too short", assertFormatErrorWithoutKdf(short.toBytes()).message)
+    }
+
+    @Test
+    fun unknownMembersAreRejected() {
+        val top = fixtureWith("{\"app\":", "{\"extra\":1,\"app\":")
+        assertEquals("unknown member extra", assertFormatErrorWithoutKdf(top).message)
+        val kdf = fixtureWith("\"alg\":\"argon2id\",", "\"alg\":\"argon2id\",\"x\":1,")
+        assertEquals("unknown member x", assertFormatErrorWithoutKdf(kdf).message)
+        val enc = fixtureWith("\"alg\":\"aes-256-gcm\",", "\"alg\":\"aes-256-gcm\",\"y\":\"z\",")
+        assertEquals("unknown member y", assertFormatErrorWithoutKdf(enc).message)
+    }
+
+    @Test
+    fun unpaddedBase64IsRejected() {
+        val unpadded = fixtureWith("ICw/g==\"", "ICw/g\"")
+        assertEquals("member salt is not valid base64", assertFormatErrorWithoutKdf(unpadded).message)
+    }
+
+    @Test
+    fun wrongJsonTypes() {
+        assertFormatErrorWithoutKdf(fixtureWith("\"v\":1", "\"v\":\"1\""))
+        assertFormatErrorWithoutKdf(fixtureWith(Regex("\"kdf\":\\{[^}]*\\}").find(currentReleaseFile)!!.value, "\"kdf\":[]"))
+        assertFormatErrorWithoutKdf(fixtureWith("\"m\":64", "\"m\":\"65536\""))
+    }
+
+    @Test
+    fun missingData() {
+        val obj = parse(currentReleaseFile.toByteArray())
+        assertFormatErrorWithoutKdf(JsonObject(obj - "data").toBytes())
+    }
+
+    @Test
+    fun emptyBytes() {
+        assertFormatErrorWithoutKdf(ByteArray(0))
+    }
+
+    @Test
+    fun zeroAndNegativeKdfParameters() {
+        for (name in listOf("m", "t", "p")) {
+            for (value in listOf(0, -1)) {
+                val obj = parse(currentReleaseFile.toByteArray())
+                val kdf = obj["kdf"]!!.jsonObject.with(name, JsonPrimitive(value))
+                assertFormatErrorWithoutKdf(obj.with("kdf", kdf).toBytes())
+            }
+        }
+    }
+
+    @Test
+    fun headerIsAuthenticated() {
+        val file = VaultBackup.export(listOf(totp), pass, SecureRandom(), 64, 3, CountingKdf().kdf).decodeToString()
+        assertTrue(file.contains("\"t\":3"))
+        val changed = file.replace("\"t\":3", "\"t\":4").toByteArray()
+        assertFailsWith<BackupDecryptException> { VaultBackup.import(changed, pass, CountingKdf().kdf) }
+    }
+
     @Test
     fun roundTripsTotpAndHotp() {
         val bytes = smallExport(listOf(totp, hotp))
@@ -146,16 +257,9 @@ class VaultBackupTest {
     }
 
     @Test
-    fun hostileParametersAreRejectedQuickly() {
-        // warm up class loading so the timing measures only the import itself
-        assertFailsWith<BackupFormatException> { VaultBackup.import(hostile(t = 11), pass) }
+    fun hostileParametersAreRejectedBeforeTheKdf() {
         val cases = listOf(hostile(m = 4_000_000_000), hostile(t = 11), hostile(p = 5), hostile(m = 131_073))
-        for (bytes in cases) {
-            val start = System.nanoTime()
-            assertFailsWith<BackupFormatException> { VaultBackup.import(bytes, pass) }
-            val ms = (System.nanoTime() - start) / 1_000_000
-            assertTrue(ms < 50, "took $ms ms")
-        }
+        for (bytes in cases) assertFormatErrorWithoutKdf(bytes)
     }
 
     @Test
