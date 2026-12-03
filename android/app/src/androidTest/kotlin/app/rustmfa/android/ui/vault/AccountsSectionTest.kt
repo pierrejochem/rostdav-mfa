@@ -183,7 +183,10 @@ class AccountsSectionTest {
         }
         assertEquals("Copy", rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         assertEquals("Copy", rule.onNodeWithTag("account-row-h2").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
-        assertEquals("Next code", rule.onNodeWithTag("account-row-h1").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        // a HOTP row with no code yet: one label for the tap and its action
+        val hotpRow = rule.onNodeWithTag("account-row-h1").fetchSemanticsNode().config
+        assertEquals("Generate code", hotpRow[SemanticsActions.OnClick].label)
+        assertEquals(listOf("Generate code", "Edit", "Delete"), hotpRow[SemanticsActions.CustomActions].map { it.label })
     }
 
     @Test fun aHotpRowWithACodeOffersTheNextCodeAsAnAction() {
@@ -219,10 +222,10 @@ class AccountsSectionTest {
         rule.onAllNodesWithText("Copy").assertCountEquals(0)
     }
 
-    @Test fun theCopyActionOnAHotpRowWithNoCodeGenerates() {
+    @Test fun theGenerateActionOnAHotpRowWithNoCodeGenerates() {
         show(VaultUiState.Unlocked(listOf(hotp())))
         val actions = rule.onNodeWithTag("account-row-h1").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        rule.runOnIdle { actions.first { it.label == "Copy" }.action() }
+        rule.runOnIdle { actions.first { it.label == "Generate code" }.action() }
         assertEquals(listOf("generate:h1"), calls)
     }
 
@@ -242,6 +245,30 @@ class AccountsSectionTest {
     @Test fun unlockStaysReachableAt360DpAndTwiceTheFontSize() {
         show(VaultUiState.Locked, width360 = true, fontScale = 2f)
         rule.onNodeWithText("Unlock").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anEightDigitCodeShowsWholeAt360DpAndTwiceTheFontSize() {
+        show(VaultUiState.Unlocked(listOf(totp().copy(code = "4827 3105"))), width360 = true, fontScale = 2f)
+        val code = rule.onNodeWithText("4827 3105", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        code.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+        val layout = results.first()
+        assertEquals(1, layout.lineCount)
+        assertFalse(layout.hasVisualOverflow, "the code is clipped")
+        val row = rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().boundsInRoot
+        assertTrue(code.boundsInRoot.right <= row.right, "the code runs past the row: ${code.boundsInRoot} in $row")
+        assertTrue(code.boundsInRoot.width >= layout.size.width, "the code is narrower than its text")
+        // it did not fit beside the names, so it sits under them
+        val title = rule.onNodeWithText("GitHub", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(code.boundsInRoot.top >= title.bottom, "the code is not under the names: ${code.boundsInRoot}, names $title")
+    }
+
+    @Test fun aSixDigitCodeStaysBesideTheNamesAt360DpAndNormalFontSize() {
+        show(VaultUiState.Unlocked(listOf(totp())), width360 = true, fontScale = 1f)
+        val code = rule.onNodeWithText("482 731", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = rule.onNodeWithText("GitHub", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(code.left >= title.right, "the code is not right of the names: $code, names $title")
+        assertTrue(code.top < title.bottom, "the code moved under the names: $code, names $title")
     }
 
     @Test fun aLongIssuerIsCutAndTheCodeStaysAt360DpAndTwiceTheFontSize() {

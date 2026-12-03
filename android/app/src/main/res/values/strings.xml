@@ -135,6 +135,7 @@
     <string name="vault_delete_text">Delete %1$s? You can only get it back from a backup, or by adding it again at the service.</string>
     <string name="vault_unlock_to_save">Unlock to save</string>
     <string name="vault_hotp_next">Next code</string>
+    <string name="vault_hotp_generate">Generate code</string>
     <plurals name="vault_row_description">
         <item quantity="one">%1$s, %2$d second left</item>
         <item quantity="other">%1$s, %2$d seconds left</item>
