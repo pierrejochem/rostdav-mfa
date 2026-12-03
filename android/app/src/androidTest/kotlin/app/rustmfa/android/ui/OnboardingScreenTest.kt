@@ -81,10 +81,10 @@ class OnboardingScreenTest {
         // tap again until the dialog is gone; a tap that worked closes it, so it never denies twice
         device.waitForIdle()
         var closed = false
-        for (attempt in 1..3) {
+        repeat(3) {
+            if (closed) return@repeat
             device.findObject(deny)?.click()
             closed = device.wait(Until.gone(deny), 5_000)
-            if (closed) break
         }
         assertTrue(closed, "the deny button did not close the system dialog")
         // The compose test clock only moves when the test syncs with the rule, so a bare
