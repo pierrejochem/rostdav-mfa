@@ -49,6 +49,8 @@ The emulator tests need a running device (the debug build allows cleartext HTTP 
 
 An emulator that restarted asks for its PIN again; until it is unlocked, instrumentation fails with "not encryption aware".
 
+Two of these tests need more from the device. `DeviceKeyInstrumentedTest` creates the approval key, which needs a fingerprint for every use, so the device needs a screen lock and an enrolled fingerprint; without one, Android refuses to create the key. `KeystoreKeyWrapperTest` needs a screen lock: if the device has none, it sets the PIN `1234` itself and then waits 10 seconds for the authentication window to close. A fingerprint is not needed for it, since its key also accepts the device credential.
+
 ## Run on the emulator against a Rostdav
 
 `docs/e2e.md` has the server configuration (`attestation = "off"`, `public_url = "http://10.0.2.2:<port>"`), the commands and the results of the run, and the checklist for a physical phone.
