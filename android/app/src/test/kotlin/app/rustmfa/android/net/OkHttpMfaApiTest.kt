@@ -158,7 +158,7 @@ class OkHttpMfaApiTest {
 
     @Test
     fun everyContractCodeMapsToItsErrorCode() = runBlocking {
-        val codes = listOf("INVALID_REQUEST", "UNAUTHENTICATED", "DEVICE_NOT_AUTHORIZED", "DEVICE_REVOKED", "RESOURCE_NOT_FOUND", "CHALLENGE_ALREADY_CONSUMED", "CHALLENGE_NUMBER_MISMATCH", "CHALLENGE_EXPIRED", "RATE_LIMITED", "INTERNAL_ERROR")
+        val codes = listOf("INVALID_REQUEST", "UNAUTHENTICATED", "DEVICE_NOT_AUTHORIZED", "DEVICE_REVOKED", "RESOURCE_NOT_FOUND", "CHALLENGE_ALREADY_CONSUMED", "CHALLENGE_NUMBER_MISMATCH", "CHALLENGE_EXPIRED", "RATE_LIMITED", "INTERNAL_ERROR", "ATTESTATION_REJECTED")
         for (c in codes) {
             // UNAUTHENTICATED is retried once, so serve it twice
             repeat(if (c == "UNAUTHENTICATED") 2 else 1) { json("""{"error":{"code":"$c","message":"m"}}""", 409) }
@@ -167,7 +167,15 @@ class OkHttpMfaApiTest {
             assertEquals(409, e.status)
             assertEquals("m", e.message)
         }
-        assertEquals(10, ErrorCode.entries.count { it != ErrorCode.UNKNOWN })
+        assertEquals(11, ErrorCode.entries.count { it != ErrorCode.UNKNOWN })
+    }
+
+    @Test
+    fun aRefusedAttestationParsesAsItsOwnCode() = runBlocking {
+        json("""{"error":{"code":"ATTESTATION_REJECTED","message":"key attestation refused"}}""", 400)
+        val e = assertFailsWith<ApiError> { api.listDevices() }
+        assertEquals(ErrorCode.ATTESTATION_REJECTED, e.code)
+        assertEquals(400, e.status)
     }
 
     @Test

@@ -32,6 +32,7 @@
     <string name="err_rate_limited">Zu viele Versuche. Warte eine Minute und versuche es erneut.</string>
     <string name="err_token_rejected">Das Token ist falsch, benutzt oder abgelaufen. Erstelle auf der Server-Seite ein neues.</string>
     <string name="err_rejected">Der Server hat die Einrichtung abgelehnt.</string>
+    <string name="err_attestation_refused">Dieser Server akzeptiert nur Telefone, deren Schlüssel durch Hardware geschützt sind. Ein neues Token hilft nicht.</string>
     <string name="approve_from">Anmeldung bei %1$s</string>
     <string name="approve_device">Gerät: %1$s</string>
     <string name="approve_location">In der Nähe von: %1$s</string>

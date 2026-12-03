@@ -41,6 +41,7 @@ fun failureMessage(f: OnboardingState.Failed): Int =
         FailureKind.Rejected ->
             when (f.apiCode) {
                 ErrorCode.RATE_LIMITED -> R.string.err_rate_limited
+                ErrorCode.ATTESTATION_REJECTED -> R.string.err_attestation_refused
                 ErrorCode.INVALID_REQUEST, ErrorCode.UNAUTHENTICATED, ErrorCode.RESOURCE_NOT_FOUND -> R.string.err_token_rejected
                 else -> R.string.err_rejected
             }
