@@ -1,5 +1,6 @@
 package app.rustmfa.android.ui.vault
 
+import android.Manifest
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
+import androidx.test.rule.GrantPermissionRule
 import app.rustmfa.android.ui.RustMfaTheme
 import app.rustmfa.vault.Base32
 import app.rustmfa.vault.OtpAccount
@@ -29,6 +31,9 @@ import org.junit.Test
 /** The add-flow screens show secret material: they hold FLAG_SECURE themselves, whatever the vault state. */
 class AddFlowSecureTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    // the scanner asks for the camera otherwise, and the system dialog covers the activity
+    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
 
     private fun secure() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
@@ -52,6 +57,9 @@ class AddFlowSecureTest {
 
     @Test fun theManualFormKeepsTheFlagThroughALock() =
         holdsTheFlagThroughALock { ManualAccountScreen(ManualAccountForm(), onAdd = {}, onBack = {}) }
+
+    @Test fun theScanScreenKeepsTheFlagThroughALock() =
+        holdsTheFlagThroughALock { VaultScanScreen(onAccount = {}, onManual = {}, onBack = {}) }
 
     @Test fun theConfirmScreenKeepsTheFlagThroughALock() {
         val account = OtpAccount("new", OtpType.TOTP, "Example", "bob", Base32.decode("JBSWY3DPEHPK3PXP"))

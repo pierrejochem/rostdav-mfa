@@ -33,7 +33,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,7 +48,6 @@ import app.rustmfa.android.ui.RustMfaTheme
 import app.rustmfa.android.ui.vault.AccountActions
 import app.rustmfa.android.ui.vault.AccountsSection
 import app.rustmfa.android.ui.vault.NewVaultDialog
-import app.rustmfa.android.ui.vault.SecureWhile
 import app.rustmfa.android.ui.vault.VaultDest
 import app.rustmfa.android.ui.vault.vaultGraph
 import app.rustmfa.android.vault.BackupViewModel
@@ -179,9 +177,9 @@ class MainActivity : FragmentActivity() {
         setContent {
             val vaultState by vault.state.collectAsState()
             val showNudge by vault.showNudge.collectAsState()
+            val openAdd by vault.openAdd.collectAsState()
             var menuId by rememberSaveable { mutableStateOf<String?>(null) }
             var askNewVault by rememberSaveable { mutableStateOf(false) }
-            SecureWhile(vaultState is VaultUiState.Unlocked || vaultState == VaultUiState.Empty)
             LaunchedEffect(Unit) {
                 vault.events.collect { e ->
                     when (e) {
@@ -200,22 +198,15 @@ class MainActivity : FragmentActivity() {
                 }
                 loaded?.let { (enrolled, enrollment) ->
                     val nav = rememberNavController()
-                    val scope = rememberCoroutineScope()
-                    var opening by remember { mutableStateOf(false) }
                     val backupFactory = remember {
                         viewModelFactory { initializer { BackupViewModel(app.vault, app.backupFiles, app.vaultPrefs, System::currentTimeMillis) } }
                     }
-                    // unlock first (the prompt creates the vault on first use); a cancelled prompt stays here
-                    val openAdd: () -> Unit = {
-                        if (!opening) {
-                            opening = true
-                            scope.launch {
-                                try {
-                                    if (vault.ensureUnlocked()) nav.navigate(VaultDest.ADD) { launchSingleTop = true }
-                                } finally {
-                                    opening = false
-                                }
-                            }
+                    // the view model unlocks first (the prompt creates the vault on first use) and survives a rotation;
+                    // a cancelled prompt stays here
+                    LaunchedEffect(openAdd) {
+                        if (openAdd) {
+                            nav.navigate(VaultDest.ADD) { launchSingleTop = true }
+                            vault.addOpened()
                         }
                     }
                     LaunchedEffect(enrollment) { if (enrollment != null && !enrollment.needsReconnect) startSession(app, enrollment) }
@@ -256,7 +247,7 @@ class MainActivity : FragmentActivity() {
                                     showNudge = showNudge,
                                     onUnlock = vault::unlock,
                                     onLock = vault::lock,
-                                    onAdd = openAdd,
+                                    onAdd = vault::requestAdd,
                                     onCopy = vault::copy,
                                     onGenerate = vault::generateHotp,
                                     onOpenMenu = { menuId = it },
@@ -279,6 +270,8 @@ class MainActivity : FragmentActivity() {
                         requests = { onOpen -> RequestsScreen(pendingList.value, onOpen) },
                         enrolled = enrolled,
                         pendingCount = pendingList.value.size,
+                        // Home shows codes while the vault is open; the add, backup and restore screens hold their own
+                        homeSecure = vaultState is VaultUiState.Unlocked || vaultState == VaultUiState.Empty,
                         vaultGraph = { n -> vaultGraph(n, vault, backupFactory) },
                         backupSubtitle = { backupSubtitle(this@MainActivity, app.vaultPrefs.lastBackupAt) },
                         server = enrollment?.server ?: "",
