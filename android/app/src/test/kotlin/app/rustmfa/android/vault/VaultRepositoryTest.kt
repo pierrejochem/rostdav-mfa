@@ -246,4 +246,73 @@ class VaultRepositoryTest {
         reloaded.open()
         assertEquals(listOf(added), reloaded.accounts())
     }
+
+    /** A store whose load fails with auth-required while [failing] is true, as on API 28 after a confirmed prompt. */
+    private class AuthFailingStore : SeedStore {
+        var failing = true
+
+        override suspend fun load(): List<OtpAccount> {
+            if (failing) throw VaultAuthRequiredException()
+            return emptyList()
+        }
+
+        override suspend fun save(accounts: List<OtpAccount>) {}
+
+        override suspend fun exists(): Boolean = false
+
+        override suspend fun reset() {}
+    }
+
+    @Test
+    fun `a second auth-required after a successful prompt is marked afterPrompt`() = runTest {
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false })
+        assertFalse(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+        assertTrue(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+    }
+
+    @Test
+    fun `a third auth-required after a successful prompt reports a lost key`() = runTest {
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false })
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        val lost = assertFailsWith<VaultKeyLostException> { repo.unlock() }
+        assertTrue(lost.cause is VaultAuthRequiredException)
+    }
+
+    @Test
+    fun `a successful unlock resets the count`() = runTest {
+        val store = AuthFailingStore()
+        val vault = VaultSession(store, { now })
+        val repo = VaultRepository(vault, {}, { false })
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        store.failing = false
+        repo.unlock()
+        assertTrue(vault.isUnlocked)
+        vault.lock()
+        store.failing = true
+        assertFalse(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+    }
+
+    @Test
+    fun `a cancelled prompt does not count`() = runTest {
+        var cancels = 2
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {
+            if (cancels > 0) {
+                cancels--
+                throw VaultAuthRequiredException()
+            }
+        }, { false })
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        assertFalse(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+    }
+
+    @Test
+    fun `reset clears the count`() = runTest {
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false })
+        assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
+        repo.reset()
+        assertFalse(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+    }
 }
