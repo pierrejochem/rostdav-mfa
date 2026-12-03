@@ -13,6 +13,7 @@ import app.rustmfa.vault.VaultLockedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,6 +74,9 @@ class VaultViewModel(
     val showNudge: StateFlow<Boolean> = _showNudge.asStateFlow()
 
     private val hotpCodes = mutableMapOf<String, String>()
+
+    /** The pending clipboard clear of the last copy; a new copy cancels it, so each copy is cleared once, 30 s on. */
+    private var clearJob: Job? = null
 
     /** The prompt this view model is showing, so a reset can dismiss it first (a reset waits for an open prompt). */
     private var unlocking: Deferred<Unit>? = null
@@ -156,7 +160,8 @@ class VaultViewModel(
             }
             clipboard.copySensitive(code)
             _events.emit(VaultEvent.Copied)
-            appScope.launch {
+            clearJob?.cancel()
+            clearJob = appScope.launch {
                 delayer.delay(CLIPBOARD_CLEAR_MILLIS)
                 clipboard.clearIfStillOurs(code)
             }
@@ -173,18 +178,23 @@ class VaultViewModel(
         }
     }
 
+    /** Adds [account] and zeroes its secret when done: the caller hands over its own copy. */
     fun addAccount(account: OtpAccount) {
         launchSafely {
             try {
                 val result = saving { gateway.import(listOf(account)) } ?: return@launchSafely
                 _events.emit(if (result.added > 0) VaultEvent.Added else VaultEvent.Duplicate)
             } finally {
-                reload()
+                try {
+                    reload()
+                } finally {
+                    account.secret.fill(0)
+                }
             }
         }
     }
 
-    /** Changes the service and account name only. */
+    /** Changes the service and account name only, both trimmed. */
     fun updateAccount(id: String, issuer: String, label: String) {
         launchSafely {
             try {
@@ -192,7 +202,7 @@ class VaultViewModel(
                     val accounts = gateway.accounts()
                     try {
                         val target = accounts.firstOrNull { it.id == id } ?: throw NoSuchElementException("no such account")
-                        gateway.update(target.copy(issuer = issuer, label = label))
+                        gateway.update(target.copy(issuer = issuer.trim(), label = label.trim()))
                     } finally {
                         accounts.forEach { it.secret.fill(0) }
                     }
@@ -366,7 +376,8 @@ class VaultViewModel(
 
     /**
      * The vault check runs first and the lock state is read after it, so an unlock that finished during the check
-     * wins. A failed check counts as Locked, never as NoVault or NeedsReset: an I/O hiccup must not offer a reset.
+     * wins. A failed check counts as Locked, never as NoVault, and never moves to NeedsReset: an I/O hiccup must not
+     * offer a reset. A failed check while NeedsReset is already shown keeps it.
      */
     private suspend fun reload() {
         val exists = try {
@@ -378,10 +389,10 @@ class VaultViewModel(
         }
         val next = when {
             gateway.isUnlocked -> openState(clock() / 1000)
+            // a refresh (for example on return to the app) or a failed check does not hide the "cannot be opened" card
+            exists != false && _state.value == VaultUiState.NeedsReset -> VaultUiState.NeedsReset
             exists == null -> lockedState()
             !exists -> VaultUiState.NoVault
-            // a refresh (for example on return to the app) does not hide the "cannot be opened" card
-            _state.value == VaultUiState.NeedsReset -> VaultUiState.NeedsReset
             else -> lockedState()
         }
         setState(next)

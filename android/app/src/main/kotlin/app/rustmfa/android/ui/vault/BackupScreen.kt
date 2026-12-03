@@ -57,17 +57,16 @@ import app.rustmfa.android.ui.design.StatusBanner
 import app.rustmfa.android.vault.BackupState
 import app.rustmfa.android.vault.BackupViewModel
 import app.rustmfa.android.vault.PassphraseProblem
-import app.rustmfa.android.vault.backupFileName
 import app.rustmfa.android.vault.passphraseProblem
 
 internal val BACKUP_TYPES = arrayOf("application/json", "*/*")
 
 /**
  * The Backup screen with the system file pickers: Create hands the passphrases to [BackupViewModel.prepare], which
- * opens the vault first; only then does `CreateDocument` open with [backupFileName] (the picker creates the file, so
- * a cancelled prompt must come before it). The passphrase waits in the view model, never in saved state. Restore
- * opens `OpenDocument` and then asks for the passphrase. [startRestore] opens the restore picker once on arrival
- * (from "Import a backup" on the Add screen).
+ * opens the vault first; only then does `CreateDocument` open with [BackupViewModel.suggestedFileName] (the picker
+ * creates the file, so a cancelled prompt must come before it). The passphrase waits in the view model, never in
+ * saved state. Restore opens `OpenDocument` and then asks for the passphrase. [startRestore] opens the restore picker
+ * once on arrival (from "Import a backup" on the Add screen).
  */
 @Composable
 fun BackupScreen(vm: BackupViewModel, onBack: () -> Unit, startRestore: Boolean = false) {
@@ -82,7 +81,7 @@ fun BackupScreen(vm: BackupViewModel, onBack: () -> Unit, startRestore: Boolean 
     LaunchedEffect(state) {
         if (state == BackupState.ChooseFile && !pickerOpen) {
             pickerOpen = true
-            createLauncher.launch(backupFileName(System.currentTimeMillis()))
+            createLauncher.launch(vm.suggestedFileName())
         }
     }
     // the picked file is no secret: it may survive a rotation while the passphrase dialog is open

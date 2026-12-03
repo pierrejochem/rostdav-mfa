@@ -420,6 +420,10 @@ class BackupViewModelTest {
         assertEquals("rostdav-mfa-backup-2023-11-15.json", backupFileName(1_700_006_400_000))
     }
 
+    @Test fun `the suggested backup name uses the view model clock`() {
+        assertEquals("rostdav-mfa-backup-2023-11-14.json", viewModel().suggestedFileName())
+    }
+
     @Test fun `backupMessage maps each exception class`() {
         assertEquals(R.string.backup_error_memory, backupMessage(BackupFormatException(VaultBackup.KDF_OUT_OF_MEMORY)))
         assertEquals(R.string.backup_error_format, backupMessage(BackupFormatException("not a rostdav-mfa backup")))
@@ -428,8 +432,9 @@ class BackupViewModelTest {
         assertEquals(R.string.backup_error_file, backupMessage(IOException("x")))
         assertEquals(R.string.backup_error_file, backupMessage(FileNotFoundException("x")))
         assertEquals(NO_MESSAGE, backupMessage(VaultAuthRequiredException()))
-        assertEquals(NO_MESSAGE, backupMessage(VaultAuthRequiredException(afterPrompt = true)))
+        assertEquals(R.string.vault_unlock_failed_after_prompt, backupMessage(VaultAuthRequiredException(afterPrompt = true)))
         assertEquals(R.string.vault_locked_out, backupMessage(VaultAuthRequiredException(lockedOut = true)))
+        assertEquals(R.string.vault_locked_out, backupMessage(VaultAuthRequiredException(lockedOut = true, afterPrompt = true)))
         assertEquals(R.string.vault_error_generic, backupMessage(IllegalStateException("x")))
     }
 
