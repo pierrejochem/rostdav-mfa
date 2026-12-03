@@ -33,7 +33,10 @@ class VaultRepository(
     /** True when a vault is stored. Needs no authentication and never decrypts. */
     override suspend fun hasVault(): Boolean = exists()
 
-    /** Does nothing when the session is already unlocked, so no second prompt appears. */
+    /**
+     * Does nothing when the session is already unlocked, so no second prompt appears. A concurrent [reset] cancels
+     * the calling coroutine, not only the prompt.
+     */
     override suspend fun unlock() {
         if (session.isUnlocked) return
         gate.withLock {
