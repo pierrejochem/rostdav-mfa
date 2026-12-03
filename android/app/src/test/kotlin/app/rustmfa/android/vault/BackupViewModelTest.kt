@@ -428,6 +428,8 @@ class BackupViewModelTest {
         assertEquals(R.string.backup_error_file, backupMessage(IOException("x")))
         assertEquals(R.string.backup_error_file, backupMessage(FileNotFoundException("x")))
         assertEquals(NO_MESSAGE, backupMessage(VaultAuthRequiredException()))
+        assertEquals(NO_MESSAGE, backupMessage(VaultAuthRequiredException(afterPrompt = true)))
+        assertEquals(R.string.vault_locked_out, backupMessage(VaultAuthRequiredException(lockedOut = true)))
         assertEquals(R.string.vault_error_generic, backupMessage(IllegalStateException("x")))
     }
 

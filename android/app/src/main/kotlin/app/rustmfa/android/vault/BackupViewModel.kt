@@ -51,11 +51,11 @@ sealed interface BackupState {
 fun backupFileName(nowMillis: Long): String =
     "rostdav-mfa-backup-${Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC).toLocalDate()}.json"
 
-/** The plain-words message for a backup or restore failure; [NO_MESSAGE] for a cancelled prompt. */
+/** The plain-words message for a backup or restore failure; [NO_MESSAGE] for a cancelled prompt (not a lockout). */
 @StringRes
 fun backupMessage(t: Throwable): Int =
     when (t) {
-        is VaultAuthRequiredException -> NO_MESSAGE
+        is VaultAuthRequiredException -> if (t.lockedOut) R.string.vault_locked_out else NO_MESSAGE
         is BackupFormatException -> if (t.message == VaultBackup.KDF_OUT_OF_MEMORY) R.string.backup_error_memory else R.string.backup_error_format
         is BackupDecryptException -> R.string.backup_error_decrypt
         is IOException -> R.string.backup_error_file
