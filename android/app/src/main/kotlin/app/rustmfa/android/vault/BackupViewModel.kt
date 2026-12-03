@@ -51,11 +51,18 @@ sealed interface BackupState {
 fun backupFileName(nowMillis: Long): String =
     "rostdav-mfa-backup-${Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC).toLocalDate()}.json"
 
-/** The plain-words message for a backup or restore failure; [NO_MESSAGE] for a cancelled prompt (not a lockout). */
+/**
+ * The plain-words message for a backup or restore failure; [NO_MESSAGE] for a cancelled prompt. A lockout wins over
+ * a failure after a confirmed prompt.
+ */
 @StringRes
 fun backupMessage(t: Throwable): Int =
     when (t) {
-        is VaultAuthRequiredException -> if (t.lockedOut) R.string.vault_locked_out else NO_MESSAGE
+        is VaultAuthRequiredException -> when {
+            t.lockedOut -> R.string.vault_locked_out
+            t.afterPrompt -> R.string.vault_unlock_failed_after_prompt
+            else -> NO_MESSAGE
+        }
         is BackupFormatException -> if (t.message == VaultBackup.KDF_OUT_OF_MEMORY) R.string.backup_error_memory else R.string.backup_error_format
         is BackupDecryptException -> R.string.backup_error_decrypt
         is IOException -> R.string.backup_error_file
@@ -79,6 +86,9 @@ class BackupViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
+
+    /** The name the save picker suggests, from the view model's clock. */
+    fun suggestedFileName(): String = backupFileName(clock())
 
     /** The checked passphrase while the save picker is open; zeroed when it is used, dropped or the screen is left. */
     private var pending: CharArray? = null

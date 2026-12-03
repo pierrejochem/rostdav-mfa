@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
@@ -173,9 +174,11 @@ class VaultViewModelTest {
         assertEquals(VaultUiState.NeedsReset, vm.state.value)
         assertTrue(events.isEmpty())
         val vm2 = viewModel()
+        val events2 = events(vm2)
         gateway.unlockFailures += VaultCorruptException()
         vm2.unlock()
         assertEquals(VaultUiState.NeedsReset, vm2.state.value)
+        assertTrue(events2.isEmpty())
     }
 
     @Test
@@ -184,6 +187,34 @@ class VaultViewModelTest {
         gateway.hasVaultFailure = IOException("cannot read")
         val vm = viewModel()
         assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `a failing vault check keeps NeedsReset`() = vaultTest {
+        val vm = brokenVault()
+        gateway.hasVaultFailure = IOException("cannot read")
+        vm.refresh()
+        assertEquals(VaultUiState.NeedsReset, vm.state.value)
+    }
+
+    @Test
+    fun `a failing vault check while open stays open`() = vaultTest {
+        openVault(totp)
+        val vm = viewModel()
+        gateway.hasVaultFailure = IOException("cannot read")
+        vm.refresh()
+        assertEquals(1, vm.rows().size)
+    }
+
+    @Test
+    fun `a cancelled vault check propagates`() = vaultTest {
+        gateway.stored = emptyList()
+        gateway.hasVaultFailure = CancellationException()
+        val vm = viewModel()
+        val events = events(vm)
+        vm.refresh()
+        assertEquals(VaultUiState.Loading, vm.state.value)
+        assertTrue(events.isEmpty())
     }
 
     @Test
@@ -281,7 +312,8 @@ class VaultViewModelTest {
         openVault()
         val vm = viewModel()
         val events = events(vm)
-        vm.addAccount(totp)
+        // each add gets its own copy: the view model zeroes the secret it was handed
+        vm.addAccount(totp.copy(secret = rfcSecret.copyOf()))
         vm.addAccount(totp.copy(secret = rfcSecret.copyOf()))
         assertEquals(listOf(VaultEvent.Added, VaultEvent.Duplicate), events)
         assertEquals(1, vm.rows().size)
@@ -403,6 +435,66 @@ class VaultViewModelTest {
         assertEquals(VaultUiState.NeedsReset, vm.state.value)
         assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_needs_reset_toast)), events)
         assertEquals(emptyList(), gateway.stored)
+    }
+
+    @Test
+    fun `a corrupt vault while adding moves to NeedsReset and says so`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultCorruptException()
+        vm.addAccount(totp)
+        assertEquals(VaultUiState.NeedsReset, vm.state.value)
+        assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_needs_reset_toast)), events)
+        assertEquals(emptyList(), gateway.stored)
+    }
+
+    @Test
+    fun `adding zeroes the caller's secret`() = vaultTest {
+        openVault()
+        val vm = viewModel()
+        val added = totp.copy(secret = rfcSecret.copyOf())
+        vm.addAccount(added)
+        assertEquals(1, vm.rows().size)
+        assertTrue(added.secret.all { it == 0.toByte() }, "the secret of an added account was not zeroed")
+        assertTrue(gateway.stored.orEmpty().single().secret.contentEquals(rfcSecret))
+
+        gateway.session.lock()
+        gateway.unlockFailures += VaultAuthRequiredException()
+        val cancelled = hotp.copy(secret = rfcSecret.copyOf())
+        vm.addAccount(cancelled)
+        assertEquals(1, gateway.stored.orEmpty().size)
+        assertTrue(cancelled.secret.all { it == 0.toByte() }, "the secret of a cancelled add was not zeroed")
+    }
+
+    @Test
+    fun `edit trims issuer and name`() = vaultTest {
+        openVault(totp)
+        val vm = viewModel()
+        vm.updateAccount(vm.rows().single().id, "  Acme ", " bob ")
+        val after = gateway.session.accounts().single()
+        assertEquals("Acme" to "bob", after.issuer to after.label)
+    }
+
+    @Test
+    fun `a second copy replaces the first clear job`() = vaultTest {
+        offset = 59_000
+        openVault(totp)
+        val vm = viewModel()
+        val id = vm.rows().single().id
+        vm.copy(id)
+        advanceTimeBy(20_000)
+        runCurrent()
+        vm.copy(id)
+        assertEquals(2, clipboard.copied.size)
+        assertNotEquals(clipboard.copied[0], clipboard.copied[1])
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertTrue(clipboard.cleared.isEmpty(), "the first copy's clear ran after a second copy")
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals(listOf(clipboard.copied[1]), clipboard.cleared)
     }
 
     @Test
