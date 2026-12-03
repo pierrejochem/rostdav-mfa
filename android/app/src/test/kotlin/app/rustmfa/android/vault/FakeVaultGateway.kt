@@ -20,6 +20,12 @@ class FakeVaultGateway(clock: () -> Long) : VaultGateway {
     /** When set, the next unlock waits for it (a prompt on screen); a cancelled wait records "unlock-cancelled". */
     var unlockGate: CompletableDeferred<Unit>? = null
 
+    /** When set, every vault check throws it (an I/O failure reading the store). */
+    var hasVaultFailure: Exception? = null
+
+    /** When set, the next vault check waits for it (a slow store read). */
+    var hasVaultGate: CompletableDeferred<Unit>? = null
+
     /** The stored vault; null when there is none. */
     var stored: List<OtpAccount>? = null
 
@@ -42,7 +48,14 @@ class FakeVaultGateway(clock: () -> Long) : VaultGateway {
 
     override val isUnlocked: Boolean get() = session.isUnlocked
 
-    override suspend fun hasVault(): Boolean = stored != null
+    override suspend fun hasVault(): Boolean {
+        hasVaultGate?.let { gate ->
+            hasVaultGate = null
+            gate.await()
+        }
+        hasVaultFailure?.let { throw it }
+        return stored != null
+    }
 
     override suspend fun unlock() {
         calls += "unlock"
