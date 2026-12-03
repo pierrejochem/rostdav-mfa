@@ -30,8 +30,8 @@ import org.junit.runner.RunWith
  * If key generation still throws `IllegalStateException`, the test fails with that message; it never skips.
  *
  * Warning: on an unsecured physical device this test permanently sets the PIN to 1234 and never removes it.
- * Setting or entering the credential opens the 10-second window, so after setting the PIN [setUp] waits 12 s;
- * the "outside the window" tests also give a false failure if the device was unlocked in the last 10 seconds.
+ * Setting or entering the credential opens the 10-second window, so after setting the PIN [setUp] waits 12 s,
+ * and the create-without-authentication test waits 11 s first so that a recent unlock cannot open the window.
  *
  * Nothing here authenticates the user: the credential prompt cannot be driven from a test. So these tests cover
  * only the paths outside the authentication window. That [KeystoreKeyWrapper.create] and
