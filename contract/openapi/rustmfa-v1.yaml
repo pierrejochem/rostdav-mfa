@@ -43,8 +43,10 @@ paths:
               schema: { $ref: "#/components/schemas/DeviceStatusResponse" }
         "400":
           $ref: "#/components/responses/Error"
-          description: |
-            INVALID_REQUEST: the request is malformed, or the enrollment token is invalid or expired.
+          description: >
+            INVALID_REQUEST: the request is malformed, or the enrollment token is invalid or
+            expired.
+
             ATTESTATION_REJECTED: the server refused the key attestation, for example because the
             key is not protected by hardware. A new token does not help. Servers from before this
             code send INVALID_REQUEST for a refused attestation.

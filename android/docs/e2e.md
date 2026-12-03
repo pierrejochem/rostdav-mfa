@@ -94,6 +94,22 @@ Not done by hand: scanning a real QR code with the camera (the parsing is unit-t
 
 The vault screenshots in `media/` (04, 05, 07, 11, 12 and 13) are rendered by the opt-in `VaultScreenshotsTest`, because the window cannot be captured while the vault is open.
 
+### Device tests for issue #6 (2026-12-03)
+
+The fixes for issue #6 added these instrumented tests (emulator-5554, API 35, `:app:connectedNopushDebugAndroidTest`):
+
+- `VaultGraphTest` (new): the real `AppNavigation` and `vaultGraph` on a `TestNavHostController`. Add, then Import, then Back lands on the Overview; Settings does not hold `FLAG_SECURE` while the vault is open; the onboarding scan and token entry screens hold it.
+- `AddFlowSecureTest`: `theScanScreenKeepsTheFlagThroughALock`.
+- `AccountsSectionTest`: no semantics node of a row holds the code digits and the tap says Copy; a HOTP row with a code offers Next code; a HOTP row without one offers Generate code; the TalkBack Edit and Delete actions open their dialogs; an 8-digit code shows whole at 360 dp and twice the font size (stacked under the names); a 6-digit code stays beside the names at normal size.
+- `AccountSheetTest`: the sheet closes when its row vanishes; Save needs the account name.
+- `ManualAccountScreenTest` and `ConfirmAccountScreenTest`: the name is required, a second tap while the first save runs adds once, an add that did not add lets Add be tapped again, a wrong period or counter opens Advanced, and an empty form after a restore shows no Name error.
+- `AddAccountScreenTest`: `AddEvents` routes Added, Duplicate and every add that did not add.
+- `RestoreScreensTest`: a tap outside the confirm dialog keeps the decrypted list and Cancel still drops it; Idle after a reset says the vault is already deleted; Idle before a reset keeps the usual text.
+- `AndroidBackupFilesTest`: a provider that understates its size (`UnderstatingProvider` in the test APK) is still refused at the size limit.
+- `OnboardingScreenTest`: `aDeniedCameraKeepsManualEntryUsable` covers the camera denial with a fake context and result registry, in any run order. The real-dialog test `scanningAsksForTheCameraAndADenialKeepsManualEntryUsable` now taps Deny until the dialog closes and waits with UiAutomator.
+
+Run order and CAMERA: `VaultGraphTest` and `AddFlowSecureTest` grant CAMERA with `GrantPermissionRule`, and the grant lasts for the rest of the install. Revoking it would kill the test's own process, so the real-dialog test skips itself (`assumeTrue`) when CAMERA is already granted. In a full run `OnboardingScreenTest` starts before those two classes, so the real-dialog test runs; a run that puts them first (or a `class=` run after them on a kept install) skips it, and `aDeniedCameraKeepsManualEntryUsable` still covers the denial.
+
 ### Not covered by the emulator
 
 A hostile QR code on a real camera, notification taps, and everything in the next section.
@@ -117,5 +133,5 @@ Do these on a real phone before relying on the app. Tick and date each one.
 - [ ] **Vault key in StrongBox.** On a phone with StrongBox, the vault key is created there (and the vault works).
 - [ ] **Clipboard.** Copy a code, leave the app at once, wait 30 seconds: note whether the clip is still there (best effort, expected to stay on Android 10 and newer). With the app open, the clip is cleared.
 - [ ] **Screen lock removed.** Make a backup, remove the screen lock, set it again: the vault cannot be opened, and "Restore from a backup" brings the accounts back.
-- [ ] **Vault recents and screenshots.** While the vault is open, and on the add and backup screens, the recents preview is blank and a screenshot is refused.
+- [ ] **Vault recents and screenshots.** On the Overview while the vault is open, and on the scan, by-hand, Check the account, backup and restore screens, the recents preview is blank and a screenshot is refused. Settings and the Add choice screen can be captured.
 - [ ] **Backups.** `adb backup` or a cloud restore to another phone does not carry the enrollment (the keys cannot move); the new phone starts at onboarding.
