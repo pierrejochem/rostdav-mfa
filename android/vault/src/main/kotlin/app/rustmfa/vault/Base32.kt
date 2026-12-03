@@ -7,8 +7,14 @@ object Base32 {
         val out = java.io.ByteArrayOutputStream()
         var buffer = 0
         var bits = 0
+        var padded = false
         for (ch in text) {
-            if (ch == ' ' || ch == '-' || ch == '=') continue
+            if (ch == ' ' || ch == '-') continue
+            if (ch == '=') {
+                padded = true
+                continue
+            }
+            require(!padded) { "base32 padding before data" }
             val value = ALPHABET.indexOf(ch.uppercaseChar())
             require(value >= 0) { "invalid base32 character" }
             buffer = (buffer shl 5) or value
@@ -19,6 +25,7 @@ object Base32 {
                 buffer = buffer and ((1 shl bits) - 1)
             }
         }
+        require(bits < 5) { "invalid base32 length" }
         return out.toByteArray()
     }
 

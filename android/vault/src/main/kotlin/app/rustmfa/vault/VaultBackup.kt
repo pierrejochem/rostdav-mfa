@@ -6,20 +6,22 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
 import java.security.SecureRandom
 import java.text.Normalizer
 import java.util.Base64
 import javax.crypto.AEADBadTagException
 
+/** (password, salt, memory KiB, iterations, parallelism, key length) to key; injectable for tests. */
+internal typealias BackupKdf = (ByteArray, ByteArray, Int, Int, Int, Int) -> ByteArray
+
 /**
  * Passphrase-encrypted backup file:
  * `{"app":"rostdav-mfa","v":1,"kdf":{"alg":"argon2id","m":..,"t":..,"p":..,"salt":".."},"enc":{"alg":"aes-256-gcm","nonce":".."},"data":".."}`.
  * The associated data is the header object (`app`, `v`, `kdf`, `enc` in that order, no whitespace) as UTF-8,
- * always rebuilt by [headerText] so export and import use the same bytes.
+ * always rebuilt by [headerText] so export and import use the same bytes. Import accepts only these members,
+ * padded base64, and `data` of at least the 16-byte GCM tag.
  */
-/** (password, salt, memory KiB, iterations, parallelism, key length) to key; injectable for tests. */
-internal typealias BackupKdf = (ByteArray, ByteArray, Int, Int, Int, Int) -> ByteArray
-
 object VaultBackup {
     const val MIN_PASSPHRASE = 8
 
@@ -36,6 +38,10 @@ object VaultBackup {
     private const val SALT_BYTES = 16
     private const val NONCE_BYTES = 12
     private const val KEY_BYTES = 32
+    private const val TAG_BYTES = 16
+    private val ROOT_MEMBERS = setOf("app", "v", "kdf", "enc", "data")
+    private val KDF_MEMBERS = setOf("alg", "m", "t", "p", "salt")
+    private val ENC_MEMBERS = setOf("alg", "nonce")
 
     /**
      * The [BackupFormatException] message when the key derivation runs out of memory. Argon2 allocates all its
@@ -86,10 +92,13 @@ object VaultBackup {
 
     internal fun import(bytes: ByteArray, passphrase: CharArray, deriveKey: BackupKdf): List<OtpAccount> {
         val root = parseObject(bytes)
+        allowOnly(root, ROOT_MEMBERS)
         if (stringMember(root, "app") != APP) throw BackupFormatException("not a rostdav-mfa backup")
         if (numberMember(root, "v") != VERSION) throw BackupFormatException("unsupported backup version")
         val kdf = objectMember(root, "kdf")
         val enc = objectMember(root, "enc")
+        allowOnly(kdf, KDF_MEMBERS)
+        allowOnly(enc, ENC_MEMBERS)
         if (stringMember(kdf, "alg") != KDF_ALG) throw BackupFormatException("unsupported key derivation")
         if (stringMember(enc, "alg") != ENC_ALG) throw BackupFormatException("unsupported encryption")
 
@@ -105,6 +114,7 @@ object VaultBackup {
         val nonce = base64Member(enc, "nonce")
         if (nonce.size != NONCE_BYTES) throw BackupFormatException("nonce must be 12 bytes")
         val data = base64Member(root, "data")
+        if (data.size < TAG_BYTES) throw BackupFormatException("data is too short")
 
         val header = headerText(m.toInt(), t.toInt(), p.toInt(), salt, nonce).toByteArray(Charsets.UTF_8)
         val password = passphraseBytes(passphrase, requireMinimum = false)
@@ -145,7 +155,11 @@ object VaultBackup {
         if (requireMinimum && normalized.codePointCount(0, normalized.length) < MIN_PASSPHRASE) {
             throw BackupFormatException("passphrase must be at least $MIN_PASSPHRASE characters")
         }
-        val buffer = Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(normalized))
+        val buffer = try {
+            Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(normalized))
+        } catch (e: CharacterCodingException) {
+            throw BackupFormatException("passphrase contains an invalid character")
+        }
         val out = ByteArray(buffer.remaining())
         buffer.get(out)
         if (buffer.hasArray()) buffer.array().fill(0)
@@ -160,6 +174,11 @@ object VaultBackup {
             throw BackupFormatException("not a rostdav-mfa backup")
         }
         return element as? JsonObject ?: throw BackupFormatException("not a rostdav-mfa backup")
+    }
+
+    /** Names only, never values, go into the message. */
+    private fun allowOnly(obj: JsonObject, names: Set<String>) {
+        for (name in obj.keys) if (name !in names) throw BackupFormatException("unknown member $name")
     }
 
     private fun member(obj: JsonObject, name: String): JsonElement =
@@ -181,10 +200,14 @@ object VaultBackup {
         return value.longOrNull ?: throw BackupFormatException("member $name must be an integer")
     }
 
-    private fun base64Member(obj: JsonObject, name: String): ByteArray =
-        try {
-            b64Decoder.decode(stringMember(obj, name))
+    /** Padded base64 only, as export writes it; the decoder alone would accept missing padding. */
+    private fun base64Member(obj: JsonObject, name: String): ByteArray {
+        val text = stringMember(obj, name)
+        if (text.length % 4 != 0) throw BackupFormatException("member $name is not valid base64")
+        return try {
+            b64Decoder.decode(text)
         } catch (e: IllegalArgumentException) {
             throw BackupFormatException("member $name is not valid base64")
         }
+    }
 }

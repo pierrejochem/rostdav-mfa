@@ -19,10 +19,19 @@ class FakeSeedStore(var stored: List<OtpAccount> = emptyList()) : SeedStore {
     var failSave = false
     var saveGate: CompletableDeferred<Unit>? = null
     var lastSaved: List<OtpAccount> = emptyList()
+    var loadFailure: Throwable? = null
 
-    override suspend fun load(): List<OtpAccount> = stored.map { it.copy(secret = it.secret.copyOf()) }
+    /** The lists returned by [load] and passed to [save], kept by reference so a test can see them zeroed. */
+    val loadedLists = mutableListOf<List<OtpAccount>>()
+    val savedArgs = mutableListOf<List<OtpAccount>>()
+
+    override suspend fun load(): List<OtpAccount> {
+        loadFailure?.let { throw it }
+        return stored.map { it.copy(secret = it.secret.copyOf()) }.also { loadedLists += it }
+    }
 
     override suspend fun save(accounts: List<OtpAccount>) {
+        savedArgs += accounts
         saveGate?.await()
         if (failSave) throw IllegalStateException("save failed")
         saves++
@@ -464,5 +473,121 @@ class VaultSessionTest {
         store.saveGate!!.complete(Unit)
         runCurrent()
         job.await()
+    }
+
+    private fun List<OtpAccount>.allZero() = all { a -> a.secret.all { it == 0.toByte() } }
+
+    @Test
+    fun secondAppLeftDoesNotExtendTheWindow() = runTest {
+        val s = session()
+        s.open()
+        now = 0
+        s.appLeft()
+        now = 50_000
+        s.appLeft()
+        now = 60_000
+        s.appReturned()
+        assertFalse(s.isUnlocked)
+    }
+
+    @Test
+    fun openZeroesWhatTheStoreReturned() = runTest {
+        val s = session()
+        s.open()
+        val returned = store.loadedLists.single()
+        assertEquals(2, returned.size)
+        assertTrue(returned.allZero())
+        assertContentEquals(rfc4226, s.accounts()[0].secret)
+    }
+
+    @Test
+    fun openBumpsTheGeneration() = runTest {
+        val s = session()
+        s.open()
+        val gate = CompletableDeferred<Unit>()
+        store.saveGate = gate
+        val job = async { runCatching { s.remove("t1") } }
+        runCurrent()
+        s.open()
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(job.await().exceptionOrNull() is VaultLockedException)
+        assertTrue(s.isUnlocked)
+        assertEquals(listOf("t1", "h1"), s.accounts().map { it.id })
+    }
+
+    @Test
+    fun savedCopiesAreZeroed() = runTest {
+        val s = session()
+        s.open()
+        s.add(OtpAccount("x", OtpType.TOTP, "N", "n", byteArrayOf(9)))
+        val handed = store.savedArgs.single()
+        assertEquals(3, handed.size)
+        assertTrue(handed.allZero())
+        assertContentEquals(byteArrayOf(9), store.lastSaved.last().secret)
+        assertContentEquals(byteArrayOf(9), s.accounts().last().secret)
+    }
+
+    @Test
+    fun addZeroesItsCopyOnFailure() = runTest {
+        val s = session()
+        s.open()
+        store.failSave = true
+        assertFailsWith<IllegalStateException> { s.add(OtpAccount("x", OtpType.TOTP, "N", "n", byteArrayOf(9))) }
+        val handed = store.savedArgs.single()
+        assertEquals(3, handed.size)
+        assertTrue(handed.allZero())
+        assertEquals(listOf("t1", "h1"), s.accounts().map { it.id })
+    }
+
+    @Test
+    fun resetLocksTheStoreOnce() = runTest {
+        val s = session()
+        s.open()
+        s.reset()
+        // The store's own reset locks it; the session must not lock it a second time.
+        assertEquals(0, store.lockCalls)
+        assertEquals(1, store.resets)
+        assertFalse(s.isUnlocked)
+    }
+
+    @Test
+    fun failedSaveKeepsSecretsIntact() = runTest {
+        val s = session()
+        s.open()
+        store.failSave = true
+        assertFailsWith<IllegalStateException> { s.update(totp.copy(secret = byteArrayOf(5, 5))) }
+        assertContentEquals(rfc4226, s.accounts().first { it.id == "t1" }.secret)
+        assertContentEquals(rfc4226, s.accounts().first { it.id == "h1" }.secret)
+    }
+
+    @Test
+    fun importSkipsInBatchDuplicates() = runTest {
+        val empty = FakeSeedStore()
+        val s = VaultSession(empty, { now }, newId = { "id${ids++}" })
+        s.open()
+        val a = OtpAccount("a", OtpType.TOTP, "A", "a", byteArrayOf(1))
+        assertEquals(ImportResult(1, 1), s.import(listOf(a, a.copy(secret = byteArrayOf(1)))))
+        assertEquals(1, s.accounts().size)
+    }
+
+    @Test
+    fun unknownIdFails() = runTest {
+        val s = session()
+        s.open()
+        assertFailsWith<NoSuchElementException> { s.update(totp.copy(id = "nope")) }
+        assertFailsWith<NoSuchElementException> { s.remove("nope") }
+        assertFailsWith<NoSuchElementException> { s.code("nope", 59) }
+        assertFailsWith<NoSuchElementException> { s.nextHotp("nope") }
+        assertEquals(0, store.saves)
+    }
+
+    @Test
+    fun openFailureLeavesTheSessionLocked() = runTest {
+        val s = session()
+        store.loadFailure = VaultAuthRequiredException()
+        assertFailsWith<VaultAuthRequiredException> { s.open() }
+        assertFalse(s.isUnlocked)
+        assertFailsWith<VaultLockedException> { s.accounts() }
     }
 }

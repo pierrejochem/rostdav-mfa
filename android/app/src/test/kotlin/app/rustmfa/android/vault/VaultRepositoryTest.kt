@@ -7,6 +7,7 @@ import app.rustmfa.vault.OtpAccount
 import app.rustmfa.vault.OtpType
 import app.rustmfa.vault.SeedStore
 import app.rustmfa.vault.VaultKeyLostException
+import app.rustmfa.vault.VaultLockedException
 import app.rustmfa.vault.VaultAuthRequiredException
 import app.rustmfa.vault.VaultSession
 import kotlin.test.Test
@@ -14,10 +15,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 class VaultRepositoryTest {
     private val events = mutableListOf<String>()
@@ -115,11 +121,22 @@ class VaultRepositoryTest {
         events.clear()
         repo.reset()
         assertFalse(session.isUnlocked)
-        assertEquals(listOf("store.lock", "store.reset"), events)
+        assertEquals(listOf("store.reset"), events)
         events.clear()
         repo.unlock()
         assertEquals(listOf("auth", "load"), events)
         assertTrue(session.isUnlocked)
+    }
+
+    @Test
+    fun `reset cancels a waiting unlock`() = runTest {
+        val repo = repository(authenticate = { awaitCancellation() })
+        val unlocking = async { repo.unlock() }
+        runCurrent()
+        withTimeout(1_000) { repo.reset() }
+        assertFailsWith<CancellationException> { unlocking.await() }
+        assertFalse(session.isUnlocked)
+        assertEquals(listOf("store.reset"), events)
     }
 
     /** In-memory Keystore stand-in: the key bytes themselves play the wrapped key. */
@@ -143,16 +160,21 @@ class VaultRepositoryTest {
 
     private class MemoryBlobs : BlobStore {
         var bytes: ByteArray? = null
-        var clearGate: CompletableDeferred<Unit>? = null
+        /** Models a blocking read (Keystore or disk I/O) that does not respond to cancellation promptly. */
+        var readGate: CompletableDeferred<Unit>? = null
+        var readEntered = false
 
-        override suspend fun read() = bytes?.copyOf()
+        override suspend fun read(): ByteArray? {
+            readEntered = true
+            readGate?.let { withContext(NonCancellable) { it.await() } }
+            return bytes?.copyOf()
+        }
 
         override suspend fun write(bytes: ByteArray) {
             this.bytes = bytes.copyOf()
         }
 
         override suspend fun clear() {
-            clearGate?.await()
             bytes = null
         }
     }
@@ -181,7 +203,7 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun `unlock overlapping reset leaves the keys consistent`() = runTest {
+    fun `reset waits for an unlock that is inside the load and runs last`() = runTest {
         val keys = MemoryKeys()
         val blobs = MemoryBlobs()
         val existing = VaultSession(EncryptedSeedStore(keys, blobs), { now })
@@ -189,21 +211,34 @@ class VaultRepositoryTest {
         existing.add(account)
         existing.lock()
 
-        val vault = VaultSession(EncryptedSeedStore(keys, blobs), { now })
-        val authGate = CompletableDeferred<Unit>()
-        val repo = VaultRepository(vault, { authGate.await() }, { false })
-        val clearGate = CompletableDeferred<Unit>()
-        blobs.clearGate = clearGate
-        val unlocking = async { runCatching { repo.unlock() } }
-        runCurrent()
-        val resetting = async { repo.reset() }
-        runCurrent()
-        authGate.complete(Unit)
-        runCurrent()
-        clearGate.complete(Unit)
-        unlocking.await()
+        val store = EncryptedSeedStore(keys, blobs)
+        val vault = VaultSession(store, { now })
+        val repo = VaultRepository(vault, {}, { false })
+        val readGate = CompletableDeferred<Unit>()
+        blobs.readGate = readGate
+        val unlocking = async { repo.unlock() }
+        val resetting = try {
+            runCurrent()
+            assertTrue(blobs.readEntered)
+            val started = async { repo.reset() }
+            runCurrent()
+            // the load is still reading, so reset must still wait for the gate
+            assertFalse(started.isCompleted)
+            assertTrue(keys.key != null)
+            started
+        } finally {
+            // release the non-cancellable read even when an assertion fails, or runTest waits for it forever
+            readGate.complete(Unit)
+        }
+        unlocking.join()
         resetting.await()
-        blobs.clearGate = null
+        blobs.readGate = null
+
+        // reset ran last: no wrapped key, no blob, session locked, no data key in the store
+        assertEquals(null, keys.key)
+        assertEquals(null, blobs.bytes)
+        assertFalse(vault.isUnlocked)
+        assertFailsWith<VaultLockedException> { store.save(emptyList()) }
 
         repo.unlock()
         val added = vault.add(account)

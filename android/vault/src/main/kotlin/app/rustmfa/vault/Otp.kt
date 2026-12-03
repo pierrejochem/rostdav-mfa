@@ -5,6 +5,7 @@ import javax.crypto.spec.SecretKeySpec
 
 object Otp {
     fun hotp(secret: ByteArray, algorithm: OtpAlgorithm, digits: Int, counter: Long): String {
+        require(digits == 6 || digits == 8) { "digits must be 6 or 8" }
         val mac = Mac.getInstance(algorithm.macName)
         mac.init(SecretKeySpec(secret, algorithm.macName))
         val message = ByteArray(8) { i -> (counter ushr (56 - 8 * i)).toByte() }
@@ -22,5 +23,5 @@ object Otp {
     fun totp(account: OtpAccount, epochSeconds: Long): String =
         hotp(account.secret, account.algorithm, account.digits, epochSeconds / account.period)
 
-    fun secondsLeft(period: Int, epochSeconds: Long): Int = (period - (epochSeconds % period)).toInt()
+    fun secondsLeft(period: Int, epochSeconds: Long): Int = period - Math.floorMod(epochSeconds, period.toLong()).toInt()
 }
