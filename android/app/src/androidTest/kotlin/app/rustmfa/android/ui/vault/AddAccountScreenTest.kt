@@ -27,15 +27,18 @@ class AddAccountScreenTest {
         assertEquals(listOf("scan", "manual", "import", "back"), calls)
     }
 
-    @Test fun addEventsRouteAddedAndDuplicateOnly() {
+    @Test fun addEventsRouteAddedDuplicateAndEveryAddThatDidNotAdd() {
         val events = MutableSharedFlow<VaultEvent>(extraBufferCapacity = 8)
-        rule.setContent { AddEvents(events, onAdded = { calls += "added" }, onDuplicate = { calls += "duplicate" }) }
+        rule.setContent {
+            AddEvents(events, onAdded = { calls += "added" }, onDuplicate = { calls += "duplicate" }, onNotAdded = { calls += "not added" })
+        }
         rule.waitForIdle()
         events.tryEmit(VaultEvent.Copied)
         events.tryEmit(VaultEvent.UnlockToSave)
+        events.tryEmit(VaultEvent.Failed(app.rustmfa.android.R.string.vault_locked_out))
         events.tryEmit(VaultEvent.Duplicate)
         events.tryEmit(VaultEvent.Added)
-        rule.waitUntil(5_000) { calls.size == 2 }
-        assertEquals(listOf("duplicate", "added"), calls)
+        rule.waitUntil(5_000) { calls.size == 5 }
+        assertEquals(listOf("not added", "not added", "duplicate", "not added", "added"), calls)
     }
 }

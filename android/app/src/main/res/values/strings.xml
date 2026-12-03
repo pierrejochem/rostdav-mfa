@@ -158,7 +158,7 @@
     <string name="vault_confirm_code_hint">Compare this code with the one the service shows.</string>
     <string name="vault_scan_denied">Camera access was denied. You can still enter the account by hand.</string>
     <string name="vault_error_secret">The secret key is not valid.</string>
-    <string name="vault_error_name">Enter a service or an account name.</string>
+    <string name="vault_error_name">Enter an account name.</string>
     <string name="vault_error_period">Enter a period from 1 to 3600 seconds.</string>
     <string name="vault_error_counter">Enter a counter of 0 or more.</string>
     <string name="settings_backup">Backup</string>

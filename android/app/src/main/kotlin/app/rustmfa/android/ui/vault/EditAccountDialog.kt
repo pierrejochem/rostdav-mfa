@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.rustmfa.android.R
 import app.rustmfa.android.vault.AccountRow
 
-/** Changes the service and the account name; Save is off while both are blank. */
+/** Changes the service and the account name; Save is off while the account name is blank. */
 @Composable
 fun EditAccountDialog(row: AccountRow, onSave: (issuer: String, label: String) -> Unit, onDismiss: () -> Unit) {
     var issuer by rememberSaveable(row.id) { mutableStateOf(row.issuer) }
@@ -36,7 +36,7 @@ fun EditAccountDialog(row: AccountRow, onSave: (issuer: String, label: String) -
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(issuer, label) }, enabled = issuer.isNotBlank() || label.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { onSave(issuer, label) }, enabled = label.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.vault_save))
             }
         },

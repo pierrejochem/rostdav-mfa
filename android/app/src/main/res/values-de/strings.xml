@@ -158,7 +158,7 @@
     <string name="vault_confirm_code_hint">Vergleiche diesen Code mit dem, den der Dienst anzeigt.</string>
     <string name="vault_scan_denied">Der Kamerazugriff wurde abgelehnt. Du kannst das Konto trotzdem von Hand eingeben.</string>
     <string name="vault_error_secret">Der geheime Schlüssel ist ungültig.</string>
-    <string name="vault_error_name">Gib einen Dienst oder einen Kontonamen ein.</string>
+    <string name="vault_error_name">Gib einen Kontonamen ein.</string>
     <string name="vault_error_period">Gib einen Zeitraum von 1 bis 3600 Sekunden ein.</string>
     <string name="vault_error_counter">Gib einen Zähler von 0 oder mehr ein.</string>
     <string name="settings_backup">Sicherung</string>

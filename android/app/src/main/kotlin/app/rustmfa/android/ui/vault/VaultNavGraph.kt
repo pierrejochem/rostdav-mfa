@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -93,7 +94,13 @@ fun NavGraphBuilder.vaultGraph(nav: NavHostController, vm: VaultViewModel, backu
             onScan = { nav.navigate(VaultDest.SCAN) { launchSingleTop = true } },
             onManual = { nav.navigate(VaultDest.MANUAL) { launchSingleTop = true } },
             // restore into the open vault, on the Backup screen
-            onImport = { nav.navigate(Dest.backup(restore = true)) { launchSingleTop = true } },
+            // Back from the restore returns to where Add was opened from, not to Add
+            onImport = {
+                nav.navigate(Dest.backup(restore = true)) {
+                    popUpTo(VaultDest.ADD) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
             onBack = { nav.popIfAt(VaultDest.ADD) },
         )
     }
@@ -119,6 +126,7 @@ fun NavGraphBuilder.vaultGraph(nav: NavHostController, vm: VaultViewModel, backu
             return@composable
         }
         var duplicate by rememberSaveable { mutableStateOf(false) }
+        var notAdded by remember { mutableIntStateOf(0) }
         val leave = {
             holder.clear()
             nav.popIfAt(VaultDest.CONFIRM)
@@ -127,7 +135,7 @@ fun NavGraphBuilder.vaultGraph(nav: NavHostController, vm: VaultViewModel, backu
         AddEvents(vm.events, onAdded = {
             holder.clear()
             nav.toOverview()
-        }, onDuplicate = { duplicate = true })
+        }, onDuplicate = { duplicate = true }, onNotAdded = { notAdded++ })
         val code by produceState(confirmCode(account, System.currentTimeMillis() / 1000), account) {
             if (account.type == OtpType.TOTP) secondTicker(System::currentTimeMillis).collect { value = confirmCode(account, it) }
         }
@@ -141,15 +149,17 @@ fun NavGraphBuilder.vaultGraph(nav: NavHostController, vm: VaultViewModel, backu
             },
             onBack = leave,
             message = if (duplicate) stringResource(R.string.vault_duplicate) else null,
+            notAdded = notAdded,
         )
     }
     composable(VaultDest.MANUAL) {
         val holder: ManualFormHolder = viewModel()
         var duplicate by rememberSaveable { mutableStateOf(false) }
+        var notAdded by remember { mutableIntStateOf(0) }
         AddEvents(vm.events, onAdded = {
             holder.form.clear()
             nav.toOverview()
-        }, onDuplicate = { duplicate = true })
+        }, onDuplicate = { duplicate = true }, onNotAdded = { notAdded++ })
         ManualAccountScreen(
             form = holder.form,
             onAdd = { account ->
@@ -158,6 +168,7 @@ fun NavGraphBuilder.vaultGraph(nav: NavHostController, vm: VaultViewModel, backu
             },
             onBack = { nav.popIfAt(VaultDest.MANUAL) },
             message = if (duplicate) stringResource(R.string.vault_duplicate) else null,
+            notAdded = notAdded,
         )
     }
 }
