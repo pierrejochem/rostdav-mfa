@@ -3,6 +3,7 @@ package app.rustmfa.android.vault
 import android.app.KeyguardManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -29,8 +30,8 @@ import org.junit.runner.RunWith
  * If key generation still throws `IllegalStateException`, the test fails with that message; it never skips.
  *
  * Warning: on an unsecured physical device this test permanently sets the PIN to 1234 and never removes it.
- * Setting or entering the credential opens the 10-second window, so after setting the PIN [setUp] waits 12 s;
- * the "outside the window" tests also give a false failure if the device was unlocked in the last 10 seconds.
+ * Setting or entering the credential opens the 10-second window, so after setting the PIN [setUp] waits 12 s,
+ * and the create-without-authentication test waits 11 s first so that a recent unlock cannot open the window.
  *
  * Nothing here authenticates the user: the credential prompt cannot be driven from a test. So these tests cover
  * only the paths outside the authentication window. That [KeystoreKeyWrapper.create] and
@@ -80,8 +81,9 @@ class KeystoreKeyWrapperTest {
         assertEquals(256, info.keySize)
         assertTrue(info.isUserAuthenticationRequired)
         assertFalse(info.isInvalidatedByBiometricEnrollment)
+        // the window is checked on every API level; the authenticator types exist from API 30
+        assertEquals(10, info.userAuthenticationValidityDurationSeconds)
         if (Build.VERSION.SDK_INT >= 30) {
-            assertEquals(10, info.userAuthenticationValidityDurationSeconds)
             assertEquals(
                 KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
                 info.userAuthenticationType,
@@ -91,6 +93,8 @@ class KeystoreKeyWrapperTest {
 
     @Test
     fun createWithoutAuthenticationThrowsAuthRequiredAndLeavesNoKey() = runBlocking {
+        // a recent unlock would leave the window open and let create succeed; wait past the 10 s window first
+        SystemClock.sleep(11_000)
         assertFailsWith<VaultAuthRequiredException> { wrapper.create(ByteArray(32)) }
         assertFalse(wrapper.hasKey())
         assertFalse(keyStore().containsAlias(ALIAS))

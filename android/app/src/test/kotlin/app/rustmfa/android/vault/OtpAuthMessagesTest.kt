@@ -18,13 +18,15 @@ class OtpAuthMessagesTest {
             Reason.BadAlgorithm to R.string.otpauth_error_settings,
             Reason.MissingCounter to R.string.otpauth_error_counter,
             Reason.BadCounter to R.string.otpauth_error_counter,
+            Reason.MissingLabel to R.string.otpauth_error_label,
+            Reason.BadEncoding to R.string.otpauth_error_not_otpauth,
         )
         assertEquals(Reason.entries.toSet(), expected.keys)
         for ((reason, res) in expected) assertEquals(res, otpAuthMessage(reason), reason.name)
     }
 
     @Test
-    fun `there are five distinct messages`() {
-        assertEquals(5, Reason.entries.map { otpAuthMessage(it) }.toSet().size)
+    fun `there are six distinct messages`() {
+        assertEquals(6, Reason.entries.map { otpAuthMessage(it) }.toSet().size)
     }
 }

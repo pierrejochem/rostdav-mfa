@@ -10,6 +10,7 @@ enum class OtpAlgorithm(val macName: String, val uriName: String) {
     SHA512("HmacSHA512", "SHA512"),
 }
 
+/** The account shares [secret] with its creator; [VaultSession] keeps its own copies. */
 data class OtpAccount(
     val id: String,
     val type: OtpType,

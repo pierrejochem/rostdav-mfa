@@ -97,6 +97,7 @@
     <string name="otpauth_error_secret">The secret key is missing or invalid.</string>
     <string name="otpauth_error_settings">These code settings are not supported.</string>
     <string name="otpauth_error_counter">The counter is missing.</string>
+    <string name="otpauth_error_label">The code has no account name.</string>
     <string name="vault_error_generic">Something went wrong. Try again.</string>
     <plurals name="home_pending_count">
         <item quantity="one">%1$d sign-in request is waiting</item>

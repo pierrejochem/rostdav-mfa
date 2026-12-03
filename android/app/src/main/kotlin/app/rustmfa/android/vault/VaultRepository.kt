@@ -3,6 +3,8 @@ package app.rustmfa.android.vault
 import app.rustmfa.vault.ImportResult
 import app.rustmfa.vault.OtpAccount
 import app.rustmfa.vault.VaultSession
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -12,8 +14,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * [unlock] and [reset] are serialised by a mutex: two overlapping unlocks show one prompt and create one key, and
  * a reset never runs between an unlock's load and its install (which would leave the session open under a
- * destroyed key). So [reset] waits for an unlock whose prompt is showing. [lock], [appLeft] and [appReturned] never
- * take the mutex.
+ * destroyed key). [reset] does not wait behind an unlock whose prompt is showing: it first cancels the running
+ * unlock (its prompt closes and that unlock ends with a `CancellationException`), then takes the mutex. [lock],
+ * [appLeft] and [appReturned] never take the mutex.
  */
 class VaultRepository(
     val session: VaultSession,
@@ -22,19 +25,31 @@ class VaultRepository(
 ) : VaultGateway {
     private val gate = Mutex()
 
+    /** The job of the unlock that holds [gate], so [reset] can cancel it. */
+    @Volatile private var unlockJob: Job? = null
+
     override val isUnlocked: Boolean get() = session.isUnlocked
 
     /** True when a vault is stored. Needs no authentication and never decrypts. */
     override suspend fun hasVault(): Boolean = exists()
 
-    /** Does nothing when the session is already unlocked, so no second prompt appears. */
+    /**
+     * Does nothing when the session is already unlocked, so no second prompt appears. A concurrent [reset] cancels
+     * the calling coroutine, not only the prompt.
+     */
     override suspend fun unlock() {
         if (session.isUnlocked) return
         gate.withLock {
             // re-checked: an unlock that waited here behind another one finds the session open
             if (session.isUnlocked) return
-            authenticate()
-            session.open()
+            val job = currentCoroutineContext()[Job]
+            unlockJob = job
+            try {
+                authenticate()
+                session.open()
+            } finally {
+                if (unlockJob === job) unlockJob = null
+            }
         }
     }
 
@@ -45,7 +60,12 @@ class VaultRepository(
     override fun lock() = session.lock()
 
     /** Deletes the vault and its key (for a restore or a new vault); the next [unlock] creates an empty one. */
-    override suspend fun reset() = gate.withLock { session.reset() }
+    override suspend fun reset() {
+        val running = unlockJob
+        // never cancel the caller itself (a reset from inside the unlock coroutine)
+        if (running != null && running !== currentCoroutineContext()[Job]) running.cancel()
+        gate.withLock { session.reset() }
+    }
 
     override fun accounts(): List<OtpAccount> = session.accounts()
 

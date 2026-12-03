@@ -15,6 +15,10 @@ import javax.crypto.AEADBadTagException
  * suspension; if [lock] ran meanwhile, the freshly obtained key is zeroed and [VaultLockedException] is thrown,
  * so the store never ends up unlocked after [lock] returned. Loads are serialised by a private mutex that
  * [lock] and [reset] do not take; a load that waited for it while [lock] ran fails the same way.
+ *
+ * Every [load] first zeroes and drops any key an earlier load installed, without changing the generation, so a
+ * failed load leaves the store locked and no earlier key in memory. A first-run load that races [reset] can leave
+ * a wrapped key without a blob; that is harmless, the next [load] opens an empty vault under that key.
  */
 class EncryptedSeedStore(
     private val keyWrapper: KeyWrapper,
@@ -39,6 +43,11 @@ class EncryptedSeedStore(
     }
 
     private suspend fun loadLocked(gen: Long): List<OtpAccount> {
+        // A load that fails must not leave the earlier key in memory. The generation stays: this is not a lock.
+        synchronized(monitor) {
+            dataKey?.fill(0)
+            dataKey = null
+        }
         val blob = blobStore.read()
         val hasKey = keyWrapper.hasKey()
         if (blob == null && !hasKey) {

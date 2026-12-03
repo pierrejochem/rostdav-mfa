@@ -12,6 +12,8 @@ class OtpAuthException(val reason: Reason) : Exception("invalid otpauth URI: $re
         MissingCounter,
         BadCounter,
         BadAlgorithm,
+        MissingLabel,
+        BadEncoding,
     }
 }
 
@@ -24,8 +26,11 @@ class BackupDecryptException : Exception("wrong passphrase or damaged file")
 /** The vault is locked or was never loaded. */
 class VaultLockedException : Exception("vault is locked")
 
-/** The Keystore authentication window is not open. */
-class VaultAuthRequiredException : Exception("authentication required")
+/**
+ * The Keystore authentication window is not open. [lockedOut] is true when the prompt failed because biometrics are
+ * locked out (too many attempts); the message is the same either way.
+ */
+class VaultAuthRequiredException(val lockedOut: Boolean = false) : Exception("authentication required")
 
 /** The vault blob is damaged, truncated, or not encrypted under this data key. */
 class VaultCorruptException : Exception("vault data is corrupt")
