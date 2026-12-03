@@ -6,9 +6,8 @@ The vault keeps the user's own TOTP and HOTP accounts (the seeds of other servic
 
 `:vault` is a plain JVM module, package `app.rustmfa.vault`, with no Android dependency. Its only crypto dependency is Bouncy Castle `bcprov-jdk18on`, used for Argon2id. AES-GCM comes from the JDK.
 
-- `OtpAccount`, `OtpType`, `OtpAlgorithm`: the account model. The secret is a byte array, `toString` redacts it. Checks: secret not empty, digits 6 or 8, period 1 to 3600, counter not negative.
-- `Base32`, `Otp` (RFC 6238 and RFC 4226), `OtpAuthUri` (parse and build `otpauth://` URIs, errors as `OtpAuthException`).
-- `OtpAuthUri` decoding: in query values a `+` is a space (as Android's `Uri.getQueryParameter` and PHP `urlencode` treat it; a real plus is `%2B`); in the path only percent escapes are decoded, so a `+` stays a plus. Spaces after the issuer colon are dropped from the account name. `build` writes a space as `%20` and a plus as `%2B`. One loss: an account name that starts with a space, behind an issuer (or containing a colon), comes back from `build` then `parse` without those spaces.
+- `OtpAccount`, `OtpType`, `OtpAlgorithm`: the account model. The secret is a byte array, `toString` redacts it. Checks: secret not empty, digits 6 or 8, period 1 to 3600, counter not negative. An `OtpAccount` shares the secret array it is given; it does not copy it. `VaultSession` keeps its own copies.
+- `Base32`, `Otp` (RFC 6238 and RFC 4226), `OtpAuthUri` (parse and build `otpauth://` URIs, errors as `OtpAuthException`). The parsing rules are in the next section. `Otp.hotp` accepts only 6 or 8 digits. `Otp.secondsLeft` uses a floor modulo, so a negative time still gives 1 to `period`.
 - `VaultKdf` (Argon2id, version 0x13), `VaultCipher` (AES-256-GCM, 128-bit tag, key 32 bytes, nonce 12 bytes).
 - `VaultAccountsJson`: the account list as UTF-8 JSON `{"v":1,"accounts":[...]}` with base32 secrets. It is the plaintext of both the vault blob and the backup.
 - `VaultBackup`: export and import of the passphrase-encrypted backup file.
@@ -22,6 +21,27 @@ The app package `app.rustmfa.android.vault` (in `:app`) holds the Android parts:
 - `BiometricUnlocker`: the prompt that opens the Keystore window.
 - `AppContainer.vault` wires these together with `SystemClock::elapsedRealtime` as the clock. `AppContainer.authenticator` is the suspend function the UI sets (it should call `BiometricUnlocker.authenticate`); until it is set, an unlock fails with `VaultAuthRequiredException`.
 
+## otpauth URIs and Base32
+
+`OtpAuthUri.parse` reads `otpauth://<type>/<label>?<parameters>`. The scheme is matched without regard to case, and a `#` fragment is dropped.
+
+- Type: `totp` or `hotp`, in any case.
+- Parameters: `secret` (required), `issuer`, `algorithm` (`SHA1`, `SHA256`, `SHA512`, any case; default SHA1), `digits` (6 or 8; default 6), `period` (1 to 3600; default 30), `counter` (required for HOTP, not negative). Unknown parameters are ignored. If a parameter appears more than once, the first one wins.
+- Label: the issuer and the account name are split at the first literal `:`. If the label has no literal colon, the first `%3A` (any case) splits it instead. Spaces after the separator are dropped from the account name. An empty account name is rejected (`MissingLabel`).
+- Issuer: a non-empty `issuer` parameter replaces the label prefix. The two are not compared: when they differ, the parameter wins. An empty `issuer` parameter is ignored and the label prefix stays.
+- Decoding: percent escapes are UTF-8. A `%` not followed by two ASCII hex digits stays as it is (other scripts' digits do not count as hex). In query values a `+` is a space, as Android's `Uri.getQueryParameter` and PHP `urlencode` treat it; a real plus is `%2B`. In the label a `+` stays a plus. Bytes that are not valid UTF-8, or a lone surrogate in the text, reject the whole URI (`BadEncoding`). This holds for every parameter, also for unknown ones.
+- `build` writes a space as `%20` and a plus as `%2B`, writes the issuer both as the label prefix and as the `issuer` parameter, and writes the secret without padding. An account without an issuer whose name contains a colon gets a leading `:`, so the name survives `parse`. One loss: an account name that starts with a space, behind an issuer (or containing a colon), comes back from `build` then `parse` without those spaces. `build` does not check the name: an account with an empty name builds a URI that `parse` rejects.
+
+`OtpAuthException.reason` is one of: `NotOtpAuth` (not an `otpauth://` URI), `UnknownType`, `MissingSecret`, `BadSecret` (not Base32, or empty after decoding), `BadDigits`, `BadPeriod`, `MissingCounter`, `BadCounter`, `BadAlgorithm`, `MissingLabel` (empty account name), `BadEncoding` (invalid UTF-8 or a lone surrogate). The message holds only the reason, never the URI or the secret. The app shows `BadEncoding` with the same text as `NotOtpAuth` ("This is not an authenticator code.") and `MissingLabel` as "The code has no account name."
+
+`Base32.decode` rules:
+
+- The RFC 4648 alphabet, in any case. Spaces and `-` are skipped anywhere.
+- `=` is allowed only after the last data character. A data character after a `=` is rejected. The number of `=` is not checked.
+- A final group of 1, 3 or 6 characters is rejected, because no whole number of bytes ends there. Other lengths are accepted with or without padding.
+- Non-zero bits left over in the last character are accepted, because real issuers write them.
+- Errors are `IllegalArgumentException`; `parse` turns them into `BadSecret`.
+
 ## Vault blob (on the device)
 
 Seeds are encrypted under a random 32-byte data key. The blob is stored in the DataStore file `vault`:
@@ -34,7 +54,7 @@ The data key is wrapped by the Keystore key (alias `rostdav_mfa_vault_key`) and 
 
     iv (12 bytes) | AES-256-GCM ciphertext of the data key | tag (16 bytes)
 
-The Keystore key is AES-256, GCM, no padding, StrongBox when the device has it (otherwise the normal Keystore), `setUserAuthenticationRequired(true)` with a window of 10 seconds. On API 30 and higher the window accepts `BIOMETRIC_STRONG` or `DEVICE_CREDENTIAL`; below 30 a positive validity duration allows a biometric or the credential. `setInvalidatedByBiometricEnrollment(false)`. The backup rules exclude the DataStore files, so the vault is never part of an Android backup.
+The Keystore key is AES-256, GCM, no padding, StrongBox when the device has it (otherwise the normal Keystore; a StrongBox attempt that fails with `StrongBoxUnavailableException`, `ProviderException` or another `GeneralSecurityException` falls back to it), `setUserAuthenticationRequired(true)` with a window of 10 seconds. On API 30 and higher the window accepts `BIOMETRIC_STRONG` or `DEVICE_CREDENTIAL`; below 30 a positive validity duration allows a biometric or the credential. `setInvalidatedByBiometricEnrollment(false)`. The backup rules exclude the DataStore files, so the vault is never part of an Android backup.
 
 ## Backup file
 
@@ -50,17 +70,22 @@ A UTF-8 JSON object:
 - Argon2 allocates all its memory up front: export and import allocate up to 136 MiB and block for seconds, so the UI must run them off the main thread. If the allocation fails, the `OutOfMemoryError` becomes a `BackupFormatException` with the message `not enough memory for the backup key derivation`.
 - Export needs a passphrase of at least 8 characters (code points, after normalisation); import does not check the length.
 - A wrong passphrase and a damaged file both give `BackupDecryptException`, since they cannot be told apart. Valid decryption with unusable contents gives `BackupFormatException`.
-- Import into a session skips accounts that equal an existing one (issuer, label, algorithm, digits, period and secret) and gives new ids to the rest. The result is an `ImportResult(added, skipped)`. HOTP counters are not compared.
+- The parser is strict: a member it does not know (at the top level, in `kdf` or in `enc`), a member of the wrong JSON type, base64 whose length is not a multiple of 4 (unpadded), and `data` shorter than the 16-byte tag are each a `BackupFormatException`, raised before the key derivation runs. A passphrase that cannot be encoded as UTF-8 (a lone surrogate) is a `BackupFormatException` too.
+- Import into a session skips accounts that equal an existing one (issuer, label, algorithm, digits, period and secret) and gives new ids to the rest. The type and the HOTP counter are not compared. The check also runs against accounts added earlier in the same import, so a file that holds the same account twice adds it once. The result is an `ImportResult(added, skipped)`. When nothing is added, nothing is saved.
 
 ## Unlock and session rules
 
-- `VaultRepository.unlock()` returns at once if the session is unlocked. Otherwise it calls the authenticator (the prompt, which opens the Keystore window for 10 seconds) and then `VaultSession.open()`, which calls `EncryptedSeedStore.load()`. `unlock()` and `reset()` share a mutex: a second `unlock()` that waited behind the first finds the session open and does not prompt, and a `reset()` never runs between an unlock's load and its install (that would leave the session open under a key reset had destroyed). `lock()` does not take it.
+- `VaultRepository.unlock()` returns at once if the session is unlocked. Otherwise it calls the authenticator (the prompt, which opens the Keystore window for 10 seconds) and then `VaultSession.open()`, which calls `EncryptedSeedStore.load()`. `unlock()` and `reset()` share a mutex: a second `unlock()` that waited behind the first finds the session open and does not prompt, and a `reset()` never runs between an unlock's load and its install (that would leave the session open under a key reset had destroyed). `reset()` does not wait behind an unlock whose prompt is showing: it first cancels the unlock that holds the mutex (the prompt closes and that unlock ends with a `CancellationException`), then takes the mutex. A load that is already running still finishes before reset goes on. `lock()` does not take the mutex.
+- `BiometricUnlocker.authenticate()` switches to the main thread itself. When the prompt fails because biometrics are locked out (`ERROR_LOCKOUT` or `ERROR_LOCKOUT_PERMANENT`), it throws `VaultAuthRequiredException` with `lockedOut = true`.
 - `EncryptedSeedStore.load()` calls are serialised by a private mutex, so two first-run loads on one store never both create a key. `lock()` and `reset()` do not take it and never wait for a load; a load in flight when they run fails with `VaultLockedException`.
-- `load()` on a first run (no blob, no wrapped key) makes a random data key and wraps it at once, while the window is open, and returns an empty list. With a wrapped key it unwraps it and decrypts the blob. A blob without a key raises `VaultKeyLostException`. A failed first-run wrap destroys the key again.
-- A closed window gives `VaultAuthRequiredException`. A key that the Keystore invalidated (`KeyPermanentlyInvalidatedException`, or on keystore2 an `UnrecoverableKeyException` from `getKey`, anywhere in the cause chain), or a wrapped key that fails its tag, gives `VaultKeyLostException`.
-- Auto-lock: `appLeft()` stores `SystemClock.elapsedRealtime()` when the session is unlocked. `appReturned()` locks the session if at least 60 000 ms passed since then, and does nothing if the app was not left. The clock is monotonic, so changing the wall clock does not keep the vault open.
-- `lock()` zeroes the in-memory accounts and the data key. A mutation (add, update, remove, import, next HOTP) saves first and commits to memory only if the save succeeded and `lock()` did not run meanwhile; otherwise it throws `VaultLockedException`. Mutations are serialised by a mutex. The session copies secrets in and out and zeroes its own arrays on lock.
-- `reset()` (`VaultRepository.reset()`, `VaultSession.reset()`, `SeedStore.reset()`) deletes the stored blob and the wrapped Keystore key and zeroes the in-memory key. It works from the locked state and after a failed load (key lost, corrupt blob, authentication required). The session locks first and takes no mutation lock, so a mutation in flight or queued fails with `VaultLockedException` and reset is never stuck behind a whole mutation. The store orders blob writes against the clear with a private mutex: a write that is already inside the blob store completes before `clear()` runs, and a save that has not started writing re-checks the lock generation and does not write. So after `reset()` returns, no old blob can reappear. If deleting the blob or the key fails, the other is still attempted and the first failure is rethrown with the second suppressed. After `reset()` the session is locked; the next `unlock()` authenticates (opening the Keystore window, which creating the new wrapped key needs) and opens an empty vault. Both a restore and a new vault go through this.
+- `load()` on a first run (no blob, no wrapped key) makes a random data key and wraps it at once, while the window is open, and returns an empty list. With a wrapped key it unwraps it and decrypts the blob. A wrapped key without a blob opens an empty vault under that key. A blob without a key raises `VaultKeyLostException`. A failed first-run wrap destroys the key again.
+- Every `load()` first zeroes and drops the data key an earlier load installed. So a failed load (for example `VaultAuthRequiredException` after an earlier successful unlock) leaves the store locked, and a `save` then fails with `VaultLockedException`.
+- A first-run load that races `reset()` can leave a wrapped key without a blob. That is harmless: the next `load()` opens an empty vault under that key.
+- A closed window gives `VaultAuthRequiredException`. A key that the Keystore invalidated (`KeyPermanentlyInvalidatedException`, or on keystore2 an `UnrecoverableKeyException` from `getKey`, anywhere in the cause chain), or a wrapped key that fails its tag, gives `VaultKeyLostException`. On API 28 and lower the Keystore can report a closed window as `IllegalBlockSizeException`, so there that also gives `VaultAuthRequiredException`; a real key failure on API 28 then looks the same and asks for authentication again. On API 33 and higher a failure the Keystore marks as transient is passed on unchanged, not reported as a lost key.
+- Auto-lock: `appLeft()` stores `SystemClock.elapsedRealtime()` when the session is unlocked and no time is stored yet, so a second `appLeft()` does not move the start of the window. `appReturned()` locks the session if at least 60 000 ms passed since then, and does nothing if the app was not left. The clock is monotonic, so changing the wall clock does not keep the vault open.
+- `lock()` zeroes the in-memory accounts and the data key. A mutation (add, update, remove, import, next HOTP) saves first and commits to memory only if the save succeeded and `lock()` did not run meanwhile; otherwise it throws `VaultLockedException`. Mutations are serialised by a mutex. If `lock()` runs while a save is in flight, the mutation throws `VaultLockedException` even when the save finished: the change is then on disk, the session stays locked, and the next unlock shows the change. `open()` also invalidates mutations in flight, so a mutation cannot replace a list that was opened again meanwhile. A mutation with an unknown id throws `NoSuchElementException`; a failed save leaves the previous list and its secrets in place.
+- The session copies secrets in and out and zeroes its own arrays on lock. It also zeroes the list `load()` returned once it has copied it, and the copies it handed to `save()` once the call returns, so a `SeedStore` must copy what it keeps. A failed `open()` leaves the session locked.
+- `reset()` (`VaultRepository.reset()`, `VaultSession.reset()`, `SeedStore.reset()`) deletes the stored blob and the wrapped Keystore key and zeroes the in-memory key. It works from the locked state and after a failed load (key lost, corrupt blob, authentication required). The session locks its own state and then calls `SeedStore.reset()`, which locks the store once; it takes no mutation lock, so a mutation in flight or queued fails with `VaultLockedException` and reset is never stuck behind a whole mutation. The store orders blob writes against the clear with a private mutex: a write that is already inside the blob store completes before `clear()` runs, and a save that has not started writing re-checks the lock generation and does not write. So after `reset()` returns, no old blob can reappear. If deleting the blob or the key fails, the other is still attempted and the first failure is rethrown with the second suppressed. After `reset()` the session is locked; the next `unlock()` authenticates (opening the Keystore window, which creating the new wrapped key needs) and opens an empty vault. Both a restore and a new vault go through this.
 - `code(id, epochSeconds)` is for TOTP accounts, `nextHotp(id)` saves the incremented counter before it returns the code.
 
 ## Accepted risks
@@ -78,7 +103,17 @@ Not verified: API 28 and 29 (the `setUserAuthenticationValidityDurationSeconds` 
 
 ## Release build
 
-`./gradlew :app:assembleNopushRelease` builds with R8 and reports no missing class for Bouncy Castle, so `app/proguard-rules.pro` needs no rule for it. The unsigned APK is 5,652,525 bytes. The same build with `bcprov` removed and `VaultKdf` stubbed out is 5,635,903 bytes, so Bouncy Castle adds about 16 KiB after shrinking (R8 keeps only the Argon2 classes the code reaches). The release build was made on 2026-11-15 with the signing config absent (the output is `app-nopush-release-unsigned.apk`); the shrunken APK was not run on a device.
+`./gradlew :app:assembleNopushRelease` builds with R8 and reports no missing class for Bouncy Castle, so `app/proguard-rules.pro` needs no rule for it. Measured on 2026-12-03 (bcprov 1.87, signing config absent, output `app-nopush-release-unsigned.apk`, 5,996,181 bytes): R8 renames the classes it keeps, so `apkanalyzer dex packages --defined-only <apk> | grep org.bouncycastle` finds nothing. The R8 mapping (`app/build/outputs/mapping/nopushRelease/mapping.txt`) lists 21 Bouncy Castle classes, and all 21 are in the dex under their new names, 10,932 bytes of dex in total:
+
+- `org.bouncycastle.crypto`: `CryptoServicesConstraints`, `CryptoServicesPermission`, `CryptoServicesRegistrar` and `CryptoServicesRegistrar$1`.
+- `org.bouncycastle.crypto.constraints`: `ConstraintUtils`, `QuantumVulnerableConstraint`, `ServicesConstraint`.
+- `org.bouncycastle.crypto.digests`: `Blake2bDigest`.
+- `org.bouncycastle.crypto.generators`: `Argon2BytesGenerator` and its inner classes `Block`, `FixedBlockPool`, `Position`.
+- `org.bouncycastle.crypto.params`: `DHParameters`, `DSAParameters`, `DSAValidationParameters`.
+- `org.bouncycastle.util`: `Properties`, `Properties$1`, `Strings`, `Strings$1`.
+- `org.bouncycastle.util.encoders`: `DecoderException`, `Hex`.
+
+So R8 keeps the Argon2 generator, the Blake2b digest it uses, and the registrar and utility classes they reach; the rest of bcprov is removed. The shrunken APK was not run on a device.
 
 ## The screens
 
