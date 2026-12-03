@@ -73,6 +73,14 @@ class VaultViewModel(
     private val _showNudge = MutableStateFlow(false)
     val showNudge: StateFlow<Boolean> = _showNudge.asStateFlow()
 
+    private val _openAdd = MutableStateFlow(false)
+
+    /** True once [requestAdd] has the vault open: the UI opens the Add screen and calls [addOpened]. */
+    val openAdd: StateFlow<Boolean> = _openAdd.asStateFlow()
+
+    /** The add gate in flight, so a second tap shows no second prompt. */
+    private var addRequest: Job? = null
+
     private val hotpCodes = mutableMapOf<String, String>()
 
     /** The pending clipboard clear of the last copy; a new copy cancels it, so each copy is cleared once, 30 s on. */
@@ -118,6 +126,20 @@ class VaultViewModel(
             _events.emit(VaultEvent.Failed(R.string.vault_error_generic))
             false
         }
+    }
+
+    /**
+     * Opens the vault for the add flow ([ensureUnlocked]) and then raises [openAdd]. It runs on this view model's
+     * scope, so a rotation during the prompt does not cancel it. A cancelled prompt leaves [openAdd] false.
+     */
+    fun requestAdd() {
+        if (addRequest?.isActive == true) return
+        addRequest = viewModelScope.launch { if (ensureUnlocked()) _openAdd.value = true }
+    }
+
+    /** The UI has opened the Add screen. */
+    fun addOpened() {
+        _openAdd.value = false
     }
 
     fun lock() {

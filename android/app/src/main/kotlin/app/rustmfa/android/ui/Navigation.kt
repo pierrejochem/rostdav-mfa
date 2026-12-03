@@ -31,6 +31,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
 import app.rustmfa.android.R
+import app.rustmfa.android.ui.vault.SecureWhile
 
 object Dest {
     const val ONBOARDING = "onboarding"
@@ -61,7 +62,10 @@ private val Tabs =
 /** The routes that have a tab. Devices is reached from Settings and has none. */
 val TabRoutes: List<String> = Tabs.map { it.route }
 
-/** The bottom bar shows only after enrollment: the onboarding destination has none. */
+/**
+ * The bottom bar shows only after enrollment: the onboarding destination has none. [homeSecure] (the vault is open,
+ * so Home shows codes) makes Home hold FLAG_SECURE; the other tabs, such as Settings, do not.
+ */
 @Composable
 fun AppNavigation(
     enrolled: Boolean,
@@ -78,6 +82,7 @@ fun AppNavigation(
     pendingCount: Int = 0,
     vaultGraph: NavGraphBuilder.(NavHostController) -> Unit = {},
     backupSubtitle: () -> String = { "" },
+    homeSecure: Boolean = false,
 ) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -95,7 +100,10 @@ fun AppNavigation(
                         }
                     }
                     composable(Dest.RECONNECT) { reconnect() }
-                    composable(Dest.HOME) { home({ id -> nav.navigate(Dest.approve(id)) }, { nav.navigate(Dest.REQUESTS) }) }
+                    composable(Dest.HOME) {
+                        SecureWhile(homeSecure)
+                        home({ id -> nav.navigate(Dest.approve(id)) }, { nav.navigate(Dest.REQUESTS) })
+                    }
                     composable(Dest.REQUESTS) { requests { id -> nav.navigate(Dest.approve(id)) } }
                     composable(Dest.APPROVE, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                         approve(e.arguments?.getString("id").orEmpty()) { nav.popBackStack() }

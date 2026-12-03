@@ -33,6 +33,7 @@ import app.rustmfa.android.ui.design.ButtonKind
 import app.rustmfa.android.ui.design.LightDarkPreview
 import app.rustmfa.android.ui.design.StatusBanner
 import app.rustmfa.android.ui.design.brandWash
+import app.rustmfa.android.ui.vault.SecureWhile
 
 /** The whole onboarding flow, driven by [OnboardingViewModel]. [defaultName] is the phone's model. */
 @Composable
@@ -43,12 +44,17 @@ fun OnboardingScreen(vm: OnboardingViewModel, defaultName: String, onDone: () ->
     when (val s = state) {
         OnboardingState.Idle, OnboardingState.Done ->
             if (manual) {
+                // the typed enrollment token is on screen
+                SecureWhile(true)
                 ManualEnrollScreen(onContinue = vm::onManual, onBack = { manual = false })
             } else {
                 OnboardingStart(onScan = vm::startScan, onManual = { manual = true })
             }
-        OnboardingState.Scanning ->
+        OnboardingState.Scanning -> {
+            // the camera preview shows the enrollment QR code, which carries the token
+            SecureWhile(true)
             ScanScreen(onText = vm::onLink, onManual = { manual = true; vm.reset() }, onBack = vm::reset)
+        }
         is OnboardingState.NeedsName -> {
             var name by rememberSaveable { mutableStateOf(defaultName) }
             Column(Modifier.fillMaxSize().brandWash().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -716,6 +716,47 @@ class VaultViewModelTest {
         assertEquals(listOf<VaultEvent>(VaultEvent.Failed(app.rustmfa.android.R.string.vault_error_generic)), events)
     }
 
+    @Test
+    fun `requestAdd unlocks and raises openAdd`() = vaultTest {
+        openVault(totp)
+        gateway.session.lock()
+        val vm = viewModel()
+        assertFalse(vm.openAdd.value)
+        vm.requestAdd()
+        runCurrent()
+        assertTrue(vm.openAdd.value)
+        assertEquals(1, vm.rows().size)
+        vm.addOpened()
+        assertFalse(vm.openAdd.value)
+    }
+
+    @Test
+    fun `requestAdd with a cancelled prompt leaves openAdd false`() = vaultTest {
+        val vm = viewModel()
+        gateway.unlockFailures += VaultAuthRequiredException()
+        vm.requestAdd()
+        runCurrent()
+        assertFalse(vm.openAdd.value)
+        assertEquals(VaultUiState.NoVault, vm.state.value)
+    }
+
+    @Test
+    fun `a second requestAdd while the prompt is open shows no second prompt`() = vaultTest {
+        val vm = viewModel()
+        val gate = CompletableDeferred<Unit>()
+        gateway.unlockGate = gate
+        try {
+            vm.requestAdd()
+            vm.requestAdd()
+            runCurrent()
+            assertEquals(listOf("unlock"), gateway.calls)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        assertTrue(vm.openAdd.value)
+    }
+
     /** A view model whose stored vault cannot be opened (the key is lost). */
     private fun brokenVault(files: BackupFiles = NoFiles, restore: RestoreFlow = RestoreFlow(gateway, cpu = main)): VaultViewModel {
         gateway.stored = emptyList()
