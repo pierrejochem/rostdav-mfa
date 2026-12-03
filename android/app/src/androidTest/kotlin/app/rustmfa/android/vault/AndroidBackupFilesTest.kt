@@ -1,6 +1,7 @@
 package app.rustmfa.android.vault
 
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rustmfa.vault.BackupFormatException
 import java.io.File
@@ -51,6 +52,14 @@ class AndroidBackupFilesTest {
     @Test fun aFileOverTheCapThrowsBackupFormatException() {
         val file = File(dir, "big.json").apply { writeBytes(ByteArray(2048)) }
         assertFailsWith<BackupFormatException> { runBlocking { files.read(Uri.fromFile(file), 1024) } }
+    }
+
+    @Test fun aProviderThatUnderstatesItsSizeIsStillRefusedAtTheCap() {
+        val uri = Uri.parse("content://${InstrumentationRegistry.getInstrumentation().context.packageName}.understating/backup.json")
+        // the provider claims 10 bytes, so only the capped read can catch the 4096 it serves
+        val declared = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)!!.use { it.moveToFirst(); it.getLong(0) }
+        assertEquals(10L, declared)
+        assertFailsWith<BackupFormatException> { runBlocking { files.read(uri, 1024) } }
     }
 
     @Test fun aFileOfExactlyTheCapIsRead() = runBlocking {

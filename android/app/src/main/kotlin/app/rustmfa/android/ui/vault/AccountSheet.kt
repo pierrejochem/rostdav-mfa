@@ -13,11 +13,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,43 +47,46 @@ private fun SheetRow(text: String, onClick: () -> Unit) {
 }
 
 /**
- * Hosts the sheet and its two dialogs for the row [openId] names. A row that is gone (the vault locked) shows
- * nothing. Copy on a HOTP row whose code is not shown generates, like a tap.
+ * Hosts the sheet and its two dialogs for the rows [openId], [editingId] and [deletingId] name. The caller keeps the
+ * ids (rememberSaveable), so the row's TalkBack actions can open a dialog directly. A row that is gone (the vault
+ * locked) shows nothing. Copy on a HOTP row whose code is not shown generates, like a tap.
  */
 @Composable
 fun AccountActions(
     state: VaultUiState,
     openId: String?,
     onClose: () -> Unit,
+    editingId: String?,
+    onEditingChange: (String?) -> Unit,
+    deletingId: String?,
+    onDeletingChange: (String?) -> Unit,
     onCopy: (String) -> Unit,
     onGenerate: (String) -> Unit,
     onUpdate: (id: String, issuer: String, label: String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     // ids, not rows: they survive a rotation, and the row is read from the live state every time
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = (state as? VaultUiState.Unlocked)?.rows.orEmpty()
     val selected = openId?.let { id -> rows.firstOrNull { it.id == id } }
     val editing = editingId?.let { id -> rows.firstOrNull { it.id == id } }
     val deleting = deletingId?.let { id -> rows.firstOrNull { it.id == id } }
     // a row that is gone (deleted elsewhere) or a vault that locked closes whatever is open for it
     LaunchedEffect(openId, selected == null) { if (openId != null && selected == null) onClose() }
-    LaunchedEffect(editingId, editing == null) { if (editingId != null && editing == null) editingId = null }
-    LaunchedEffect(deletingId, deleting == null) { if (deletingId != null && deleting == null) deletingId = null }
+    LaunchedEffect(editingId, editing == null) { if (editingId != null && editing == null) onEditingChange(null) }
+    LaunchedEffect(deletingId, deleting == null) { if (deletingId != null && deleting == null) onDeletingChange(null) }
     if (selected != null) {
         AccountSheet(
             selected,
             onCopy = { if (selected.type == OtpType.HOTP && selected.code == null) onGenerate(selected.id) else onCopy(selected.id) },
-            onEdit = { editingId = selected.id },
-            onDelete = { deletingId = selected.id },
+            onEdit = { onEditingChange(selected.id) },
+            onDelete = { onDeletingChange(selected.id) },
             onDismiss = onClose,
         )
     }
     if (editing != null) {
-        EditAccountDialog(editing, { i, l -> onUpdate(editing.id, i, l); editingId = null }, { editingId = null })
+        EditAccountDialog(editing, { i, l -> onUpdate(editing.id, i, l); onEditingChange(null) }, { onEditingChange(null) })
     }
     if (deleting != null) {
-        DeleteAccountDialog(deleting, { onDelete(deleting.id); deletingId = null }, { deletingId = null })
+        DeleteAccountDialog(deleting, { onDelete(deleting.id); onDeletingChange(null) }, { onDeletingChange(null) })
     }
 }

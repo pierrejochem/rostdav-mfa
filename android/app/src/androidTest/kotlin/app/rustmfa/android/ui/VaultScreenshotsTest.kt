@@ -106,7 +106,7 @@ class VaultScreenshotsTest {
                         backupSubtitle = { noBackup },
                         home = { _, _ ->
                             HomeScreen("https://rostdav.example", pending, false, {}, {}) {
-                                AccountsSection(state, nudge, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                                AccountsSection(state, nudge, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
                             }
                         },
                         requests = {},

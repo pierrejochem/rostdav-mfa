@@ -32,7 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.rustmfa.android.R
@@ -70,6 +70,8 @@ fun AccountsSection(
     onCopy: (String) -> Unit,
     onGenerate: (String) -> Unit,
     onOpenMenu: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit,
     onBackup: () -> Unit,
     onDismissNudge: () -> Unit,
     onRestore: () -> Unit,
@@ -119,7 +121,7 @@ fun AccountsSection(
                 }
             is VaultUiState.Unlocked ->
                 ListCard {
-                    for (row in state.rows) AccountRowItem(row, onCopy, onGenerate, onOpenMenu)
+                    for (row in state.rows) AccountRowItem(row, onCopy, onGenerate, onOpenMenu, onEdit, onDelete)
                 }
         }
     }
@@ -145,10 +147,18 @@ private fun Nudge(onBackup: () -> Unit, onDismiss: () -> Unit) {
 
 /**
  * Tap copies (or generates a HOTP code that is not shown yet), long-press opens the menu. TalkBack reads the names
- * and the seconds left, never the digits, and gets Copy, Edit and Delete as custom actions.
+ * and the seconds left, never the digits (the row replaces its children's semantics), and gets Copy, Next code (a
+ * HOTP row with a code), Edit and Delete as custom actions; Edit and Delete open their dialogs directly.
  */
 @Composable
-private fun AccountRowItem(row: AccountRow, onCopy: (String) -> Unit, onGenerate: (String) -> Unit, onOpenMenu: (String) -> Unit) {
+private fun AccountRowItem(
+    row: AccountRow,
+    onCopy: (String) -> Unit,
+    onGenerate: (String) -> Unit,
+    onOpenMenu: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
     val generate = row.type == OtpType.HOTP && row.code == null
     val title = row.issuer.ifEmpty { row.label }
     val subtitle = row.label.takeIf { row.issuer.isNotEmpty() && it.isNotEmpty() }
@@ -158,22 +168,27 @@ private fun AccountRowItem(row: AccountRow, onCopy: (String) -> Unit, onGenerate
     val copy = stringResource(R.string.vault_action_copy)
     val edit = stringResource(R.string.vault_action_edit)
     val delete = stringResource(R.string.vault_action_delete)
+    val next = stringResource(R.string.vault_hotp_next)
+    // the next-code button below is hidden with the rest of the row, so a HOTP row with a code offers it as an action
+    val actions =
+        listOfNotNull(
+            CustomAccessibilityAction(copy) { if (generate) onGenerate(row.id) else onCopy(row.id); true },
+            if (row.type == OtpType.HOTP && !generate) CustomAccessibilityAction(next) { onGenerate(row.id); true } else null,
+            CustomAccessibilityAction(edit) { onEdit(row.id); true },
+            CustomAccessibilityAction(delete) { onDelete(row.id); true },
+        )
     Row(
         Modifier
             .fillMaxWidth()
             .testTag("account-row-${row.id}")
             .combinedClickable(
+                onClickLabel = if (generate) next else copy,
                 onClick = { if (generate) onGenerate(row.id) else onCopy(row.id) },
                 onLongClick = { onOpenMenu(row.id) },
             )
-            .semantics {
+            .clearAndSetSemantics {
                 contentDescription = description
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction(copy) { if (generate) onGenerate(row.id) else onCopy(row.id); true },
-                        CustomAccessibilityAction(edit) { onOpenMenu(row.id); true },
-                        CustomAccessibilityAction(delete) { onOpenMenu(row.id); true },
-                    )
+                customActions = actions
             }
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -246,6 +261,6 @@ private fun AccountsPreview() =
                     AccountRow("3", "Counter", "bob", OtpType.HOTP, null, 0, 30, false),
                 ),
             ),
-            showNudge = true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+            showNudge = true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
         )
     }
