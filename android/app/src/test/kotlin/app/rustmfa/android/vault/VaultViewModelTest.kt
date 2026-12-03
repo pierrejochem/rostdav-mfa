@@ -179,6 +179,32 @@ class VaultViewModelTest {
     }
 
     @Test
+    fun `a failing hasVault ends in Locked, not Loading`() = vaultTest {
+        gateway.stored = emptyList()
+        gateway.hasVaultFailure = IOException("cannot read")
+        val vm = viewModel()
+        assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `an unlock that finishes while hasVault is pending ends Unlocked`() = vaultTest {
+        gateway.stored = emptyList()
+        val gate = CompletableDeferred<Unit>()
+        gateway.hasVaultGate = gate
+        try {
+            val vm = viewModel()
+            assertEquals(VaultUiState.Loading, vm.state.value)
+            vm.unlock()
+            assertEquals(VaultUiState.Empty, vm.state.value)
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(VaultUiState.Empty, vm.state.value)
+        } finally {
+            gate.complete(Unit)
+        }
+    }
+
+    @Test
     fun `returning after 59 999 ms stays Unlocked`() = vaultTest {
         openVault(totp)
         val vm = viewModel()
@@ -471,6 +497,19 @@ class VaultViewModelTest {
     }
 
     @Test
+    fun `generateHotp retries once after a lock`() = vaultTest {
+        openVault(hotp)
+        val vm = viewModel()
+        val events = events(vm)
+        val id = vm.rows().single().id
+        gateway.mutationFailures += VaultLockedException()
+        vm.generateHotp(id)
+        assertEquals(listOf("nextHotp", "unlock", "nextHotp"), gateway.calls)
+        assertEquals("755 224", vm.rows().single().code)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun `the nudge shows with accounts and no backup, and dismissing hides it for a week`() = vaultTest {
         openVault(totp)
         val vm = viewModel()
@@ -633,6 +672,42 @@ class VaultViewModelTest {
         vm.startNewVault()
         assertFalse(opened.await())
         assertEquals(listOf("unlock", "unlock-cancelled", "reset"), gateway.calls)
+    }
+
+    @Test
+    fun `NeedsReset survives refresh`() = vaultTest {
+        val vm = brokenVault()
+        vm.refresh()
+        assertEquals(VaultUiState.NeedsReset, vm.state.value)
+    }
+
+    @Test
+    fun `startNewVault does nothing unless the state is NeedsReset`() = vaultTest {
+        val none = viewModel()
+        assertEquals(VaultUiState.NoVault, none.state.value)
+        none.startNewVault()
+        openVault(totp)
+        val open = viewModel()
+        assertIs<VaultUiState.Unlocked>(open.state.value)
+        open.startNewVault()
+        assertFalse("reset" in gateway.calls)
+        assertEquals(1, open.rows().size)
+    }
+
+    @Test
+    fun `restoreConfirm does nothing unless the state is NeedsReset`() = vaultTest {
+        val none = viewModel(CountingFiles(), restoreFlow())
+        assertEquals(VaultUiState.NoVault, none.state.value)
+        none.restoreStart(BackupViewModelTest.fakeUri(), "correct-horse-9".toCharArray())
+        assertEquals(RestoreState.Decrypted, none.restore.state.value)
+        none.restoreConfirm()
+        openVault(totp)
+        val open = viewModel(CountingFiles(), restoreFlow())
+        open.restoreStart(BackupViewModelTest.fakeUri(), "correct-horse-9".toCharArray())
+        assertEquals(RestoreState.Decrypted, open.restore.state.value)
+        open.restoreConfirm()
+        assertFalse("reset" in gateway.calls)
+        assertEquals(1, open.rows().size)
     }
 
     private val backupAccounts = listOf(totp, hotp)

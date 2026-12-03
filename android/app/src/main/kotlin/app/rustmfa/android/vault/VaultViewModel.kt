@@ -216,9 +216,10 @@ class VaultViewModel(
     /**
      * "Start a new vault" after the confirm: dismisses a prompt that is still open, deletes the unreadable vault and
      * shows [VaultUiState.NoVault] (the next add creates the new one). A failed reset stays at
-     * [VaultUiState.NeedsReset] with a message.
+     * [VaultUiState.NeedsReset] with a message. Does nothing unless the state is [VaultUiState.NeedsReset].
      */
     fun startNewVault() {
+        if (_state.value != VaultUiState.NeedsReset) return
         launchSafely {
             cancelUnlock()
             try {
@@ -240,8 +241,12 @@ class VaultViewModel(
         launchSafely { restore.start({ files.read(source, MAX_BACKUP_BYTES) }, passphrase) }
     }
 
-    /** After the confirm: dismisses an open prompt, then reset, prompt and import (see [RestoreFlow]). */
+    /**
+     * After the confirm: dismisses an open prompt, then reset, prompt and import (see [RestoreFlow]). Does nothing
+     * unless the state is [VaultUiState.NeedsReset].
+     */
     fun restoreConfirm() {
+        if (_state.value != VaultUiState.NeedsReset) return
         launchSafely {
             try {
                 cancelUnlock()
@@ -359,10 +364,22 @@ class VaultViewModel(
         unlocking?.cancelAndJoin()
     }
 
+    /**
+     * The vault check runs first and the lock state is read after it, so an unlock that finished during the check
+     * wins. A failed check counts as Locked, never as NoVault or NeedsReset: an I/O hiccup must not offer a reset.
+     */
     private suspend fun reload() {
+        val exists = try {
+            gateway.hasVault()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         val next = when {
             gateway.isUnlocked -> openState(clock() / 1000)
-            !gateway.hasVault() -> VaultUiState.NoVault
+            exists == null -> lockedState()
+            !exists -> VaultUiState.NoVault
             // a refresh (for example on return to the app) does not hide the "cannot be opened" card
             _state.value == VaultUiState.NeedsReset -> VaultUiState.NeedsReset
             else -> lockedState()
