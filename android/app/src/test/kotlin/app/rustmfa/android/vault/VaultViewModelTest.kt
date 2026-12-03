@@ -1,6 +1,7 @@
 package app.rustmfa.android.vault
 
 import android.net.Uri
+import app.rustmfa.android.R
 import app.rustmfa.android.ui.design.groupCode
 import app.rustmfa.vault.Otp
 import app.rustmfa.vault.OtpAccount
@@ -166,9 +167,11 @@ class VaultViewModelTest {
     fun `a lost key or a corrupt vault needs a reset`() = vaultTest {
         gateway.stored = emptyList()
         val vm = viewModel()
+        val events = events(vm)
         gateway.unlockFailures += VaultKeyLostException()
         vm.unlock()
         assertEquals(VaultUiState.NeedsReset, vm.state.value)
+        assertTrue(events.isEmpty())
         val vm2 = viewModel()
         gateway.unlockFailures += VaultCorruptException()
         vm2.unlock()
@@ -303,6 +306,77 @@ class VaultViewModelTest {
         assertEquals(listOf<VaultEvent>(VaultEvent.UnlockToSave), events)
         assertEquals(emptyList(), gateway.stored)
         assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `a lockout during unlock shows the lockout message and not UnlockToSave`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultAuthRequiredException(lockedOut = true)
+        vm.addAccount(totp)
+        assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_locked_out)), events)
+        assertEquals(emptyList(), gateway.stored)
+        assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `a lockout during a plain unlock shows the lockout message`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultAuthRequiredException(lockedOut = true, afterPrompt = true)
+        vm.unlock()
+        assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_locked_out)), events)
+        assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `an auth failure after a confirmed prompt shows its message`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultAuthRequiredException(afterPrompt = true)
+        vm.addAccount(totp)
+        assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_unlock_failed_after_prompt)), events)
+        assertEquals(emptyList(), gateway.stored)
+        assertEquals(VaultUiState.Locked, vm.state.value)
+    }
+
+    @Test
+    fun `a lock racing the unlock counts as a cancel`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultLockedException()
+        vm.addAccount(totp)
+        assertEquals(listOf<VaultEvent>(VaultEvent.UnlockToSave), events)
+        assertEquals(emptyList(), gateway.stored)
+        assertEquals(VaultUiState.Locked, vm.state.value)
+
+        val vm2 = viewModel()
+        val events2 = events(vm2)
+        gateway.unlockFailures += VaultLockedException()
+        vm2.unlock()
+        assertTrue(events2.isEmpty())
+        assertEquals(VaultUiState.Locked, vm2.state.value)
+    }
+
+    @Test
+    fun `a lost key while adding moves to NeedsReset and says so`() = vaultTest {
+        openVault()
+        gateway.session.lock()
+        val vm = viewModel()
+        val events = events(vm)
+        gateway.unlockFailures += VaultKeyLostException()
+        vm.addAccount(totp)
+        assertEquals(VaultUiState.NeedsReset, vm.state.value)
+        assertEquals(listOf<VaultEvent>(VaultEvent.Failed(R.string.vault_needs_reset_toast)), events)
+        assertEquals(emptyList(), gateway.stored)
     }
 
     @Test

@@ -116,6 +116,9 @@
     <string name="vault_tap_to_generate">Tap to generate</string>
     <string name="vault_copied">Copied</string>
     <string name="vault_needs_reset">The vault cannot be opened</string>
+    <string name="vault_locked_out">Too many attempts. Unlock the phone with your PIN, pattern or password, or try again later.</string>
+    <string name="vault_unlock_failed_after_prompt">The vault could not be opened after you confirmed. Try again.</string>
+    <string name="vault_needs_reset_toast">The vault cannot be opened. Go back to the overview to restore it.</string>
     <string name="vault_restore">Restore from a backup</string>
     <string name="vault_new">Start a new vault</string>
     <string name="vault_nudge_title">No backup yet</string>

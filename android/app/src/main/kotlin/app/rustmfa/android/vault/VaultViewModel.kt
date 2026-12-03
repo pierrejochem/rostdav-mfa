@@ -302,21 +302,38 @@ class VaultViewModel(
         }
     }
 
-    /** False when the vault stays closed; a cancelled prompt emits [VaultEvent.UnlockToSave] only [forSave]. */
+    /**
+     * False when the vault stays closed. A lockout or a failure after a confirmed prompt says so (lockout first); a
+     * plain cancel, or a lock racing the unlock, emits [VaultEvent.UnlockToSave] only [forSave]. A lost key or a
+     * corrupt vault moves to [VaultUiState.NeedsReset], with a message only [forSave] (the card explains it otherwise).
+     * Each failure emits at most one event.
+     */
     private suspend fun tryUnlock(forSave: Boolean): Boolean =
         try {
             promptUnlock()
             true
         } catch (e: VaultAuthRequiredException) {
+            when {
+                e.lockedOut -> _events.emit(VaultEvent.Failed(R.string.vault_locked_out))
+                e.afterPrompt -> _events.emit(VaultEvent.Failed(R.string.vault_unlock_failed_after_prompt))
+                forSave -> _events.emit(VaultEvent.UnlockToSave)
+            }
+            false
+        } catch (e: VaultLockedException) {
             if (forSave) _events.emit(VaultEvent.UnlockToSave)
             false
         } catch (e: VaultKeyLostException) {
-            setState(VaultUiState.NeedsReset)
+            needsReset(forSave)
             false
         } catch (e: VaultCorruptException) {
-            setState(VaultUiState.NeedsReset)
+            needsReset(forSave)
             false
         }
+
+    private suspend fun needsReset(forSave: Boolean) {
+        setState(VaultUiState.NeedsReset)
+        if (forSave) _events.emit(VaultEvent.Failed(R.string.vault_needs_reset_toast))
+    }
 
     /**
      * Runs the gateway's unlock as a job [cancelUnlock] can stop (which dismisses the prompt). A prompt stopped that

@@ -116,6 +116,9 @@
     <string name="vault_tap_to_generate">Tippen zum Erzeugen</string>
     <string name="vault_copied">Kopiert</string>
     <string name="vault_needs_reset">Der Tresor kann nicht geöffnet werden</string>
+    <string name="vault_locked_out">Zu viele Versuche. Entsperre das Telefon mit PIN, Muster oder Passwort oder versuche es später erneut.</string>
+    <string name="vault_unlock_failed_after_prompt">Der Tresor konnte nach deiner Bestätigung nicht geöffnet werden. Versuche es erneut.</string>
+    <string name="vault_needs_reset_toast">Der Tresor kann nicht geöffnet werden. Gehe zurück zur Übersicht, um ihn wiederherzustellen.</string>
     <string name="vault_restore">Aus einer Sicherung wiederherstellen</string>
     <string name="vault_new">Neuen Tresor anlegen</string>
     <string name="vault_nudge_title">Noch keine Sicherung</string>
