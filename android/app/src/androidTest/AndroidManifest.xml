@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- AndroidBackupFilesTest: a provider that declares a smaller size than it serves; exported, because the app
+             under test (another uid) reads it -->
+        <provider
+            android:name="app.rustmfa.android.vault.UnderstatingProvider"
+            android:authorities="${applicationId}.understating"
+            android:exported="true" />
+    </application>
+</manifest>

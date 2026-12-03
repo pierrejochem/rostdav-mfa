@@ -179,6 +179,9 @@ class MainActivity : FragmentActivity() {
             val showNudge by vault.showNudge.collectAsState()
             val openAdd by vault.openAdd.collectAsState()
             var menuId by rememberSaveable { mutableStateOf<String?>(null) }
+            // hoisted next to the menu, so the row's TalkBack Edit and Delete actions open the dialogs directly
+            var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+            var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
             var askNewVault by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 vault.events.collect { e ->
@@ -236,6 +239,10 @@ class MainActivity : FragmentActivity() {
                                 state = vaultState,
                                 openId = menuId,
                                 onClose = { menuId = null },
+                                editingId = editingId,
+                                onEditingChange = { editingId = it },
+                                deletingId = deletingId,
+                                onDeletingChange = { deletingId = it },
                                 onCopy = vault::copy,
                                 onGenerate = vault::generateHotp,
                                 onUpdate = vault::updateAccount,
@@ -251,6 +258,8 @@ class MainActivity : FragmentActivity() {
                                     onCopy = vault::copy,
                                     onGenerate = vault::generateHotp,
                                     onOpenMenu = { menuId = it },
+                                    onEdit = { editingId = it },
+                                    onDelete = { deletingId = it },
                                     onBackup = { nav.navigate(Dest.backup()) { launchSingleTop = true } },
                                     onDismissNudge = vault::dismissNudge,
                                     onRestore = { nav.navigate(VaultDest.RESTORE) { launchSingleTop = true } },

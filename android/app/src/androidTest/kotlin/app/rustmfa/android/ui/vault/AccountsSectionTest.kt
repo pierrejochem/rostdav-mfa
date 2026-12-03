@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -12,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -64,6 +69,8 @@ class AccountsSectionTest {
                             onCopy = { calls += "copy:$it" },
                             onGenerate = { calls += "generate:$it" },
                             onOpenMenu = { calls += "menu:$it" },
+                            onEdit = { calls += "edit:$it" },
+                            onDelete = { calls += "delete:$it" },
                             onBackup = { calls += "backup" },
                             onDismissNudge = { calls += "dismiss" },
                             onRestore = { calls += "restore" },
@@ -123,7 +130,7 @@ class AccountsSectionTest {
 
     @Test fun unlockedRowsShowIssuerLabelAndTheGroupedCode() {
         show(VaultUiState.Unlocked(listOf(totp(), totp("t2", "Mail", "bob"))))
-        for (t in listOf("GitHub", "alice", "Mail", "bob")) rule.onNodeWithText(t).assertIsDisplayed()
+        for (t in listOf("GitHub", "alice", "Mail", "bob")) rule.onNodeWithText(t, useUnmergedTree = true).assertIsDisplayed()
         rule.onAllNodesWithText("482 731", useUnmergedTree = true).assertCountEquals(2)
         val description = rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
         assertEquals(listOf("GitHub, alice, 22 seconds left"), description)
@@ -132,7 +139,7 @@ class AccountsSectionTest {
 
     @Test fun aHotpRowSaysTapToGenerateAndHasNoRing() {
         show(VaultUiState.Unlocked(listOf(totp(), hotp())))
-        rule.onNodeWithText("Tap to generate").assertIsDisplayed()
+        rule.onNodeWithText("Tap to generate", useUnmergedTree = true).assertIsDisplayed()
         rule.onAllNodesWithTag("account-ring-h1", useUnmergedTree = true).assertCountEquals(0)
         rule.onAllNodesWithTag("account-ring-t1", useUnmergedTree = true).assertCountEquals(1)
     }
@@ -161,7 +168,55 @@ class AccountsSectionTest {
         val actions = rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertEquals(listOf("Copy", "Edit", "Delete"), actions.map { it.label })
         rule.runOnIdle { actions.forEach { it.action() } }
-        assertEquals(listOf("copy:t1", "menu:t1", "menu:t1"), calls)
+        assertEquals(listOf("copy:t1", "edit:t1", "delete:t1"), calls)
+    }
+
+    @Test fun noSemanticsNodeOfARowHoldsTheCodeDigitsAndTheTapSaysCopy() {
+        show(VaultUiState.Unlocked(listOf(totp(), hotp(), hotp("h2").copy(code = "1234 5678"))))
+        // the merged tree is what TalkBack and other accessibility services read
+        rule.onAllNodes(hasText("482", substring = true) or hasContentDescription("482", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasText("1234", substring = true) or hasContentDescription("1234", substring = true)).assertCountEquals(0)
+        for (id in listOf("t1", "h1", "h2")) {
+            val config = rule.onNodeWithTag("account-row-$id").fetchSemanticsNode().config
+            val text = config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString { it.text }
+            assertFalse(text.any { it.isDigit() }, "row $id exposes digits: $text")
+        }
+        assertEquals("Copy", rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        assertEquals("Copy", rule.onNodeWithTag("account-row-h2").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        assertEquals("Next code", rule.onNodeWithTag("account-row-h1").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+    }
+
+    @Test fun aHotpRowWithACodeOffersTheNextCodeAsAnAction() {
+        show(VaultUiState.Unlocked(listOf(hotp().copy(code = "903 214"))))
+        val actions = rule.onNodeWithTag("account-row-h1").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Copy", "Next code", "Edit", "Delete"), actions.map { it.label })
+        rule.runOnIdle { actions.first { it.label == "Next code" }.action() }
+        assertEquals(listOf("generate:h1"), calls)
+    }
+
+    @Test fun theTalkBackEditAndDeleteActionsOpenTheirDialogs() {
+        val state = VaultUiState.Unlocked(listOf(totp()))
+        rule.setContent {
+            RustMfaTheme {
+                var menu by remember { mutableStateOf<String?>(null) }
+                var editing by remember { mutableStateOf<String?>(null) }
+                var deleting by remember { mutableStateOf<String?>(null) }
+                AccountActions(state, menu, { menu = null }, editing, { editing = it }, deleting, { deleting = it }, {}, {}, { _, _, _ -> }, {})
+                AccountsSection(
+                    state, false, {}, {}, {}, {}, {}, onOpenMenu = { menu = it }, onEdit = { editing = it }, onDelete = { deleting = it },
+                    onBackup = {}, onDismissNudge = {}, onRestore = {}, onNewVault = {},
+                )
+            }
+        }
+        val actions = rule.onNodeWithTag("account-row-t1").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        rule.runOnIdle { actions.first { it.label == "Edit" }.action() }
+        rule.onNodeWithText("Save").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Save").assertDoesNotExist()
+        rule.runOnIdle { actions.first { it.label == "Delete" }.action() }
+        rule.onNodeWithText("Delete GitHub?", substring = true).assertIsDisplayed()
+        // straight to the dialogs: the sheet never opened
+        rule.onAllNodesWithText("Copy").assertCountEquals(0)
     }
 
     @Test fun theCopyActionOnAHotpRowWithNoCodeGenerates() {

@@ -190,6 +190,7 @@
     <string name="backup_error_again">The backup was not saved. Enter the passphrase again and save once more.</string>
     <string name="vault_new_failed">The vault could not be deleted. Try again.</string>
     <string name="restore_text">Choose the backup file and enter its passphrase. The unreadable vault is replaced only after you confirm.</string>
+    <string name="restore_text_after_reset">The unreadable vault is already deleted. Choose the backup file again to restore it.</string>
     <string name="restore_working">Working on the restore</string>
     <string name="restore_confirm_text">This replaces the unreadable vault</string>
     <string name="restore_replace">Replace</string>
