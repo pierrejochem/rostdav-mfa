@@ -41,7 +41,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DeviceStatusResponse" }
-        "400": { $ref: "#/components/responses/Error" }
+        "400":
+          $ref: "#/components/responses/Error"
+          description: |
+            INVALID_REQUEST: the request is malformed, or the enrollment token is invalid or expired.
+            ATTESTATION_REJECTED: the server refused the key attestation, for example because the
+            key is not protected by hardware. A new token does not help. Servers from before this
+            code send INVALID_REQUEST for a refused attestation.
         "403": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
@@ -288,6 +294,7 @@ components:
         - CHALLENGE_EXPIRED
         - RATE_LIMITED
         - INTERNAL_ERROR
+        - ATTESTATION_REJECTED
     ErrorResponse:
       type: object
       required: [error]

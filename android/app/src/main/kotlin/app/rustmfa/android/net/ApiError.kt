@@ -1,6 +1,6 @@
 package app.rustmfa.android.net
 
-/** The ten codes of the contract; anything else the server says is [UNKNOWN]. */
+/** The eleven codes of the contract; anything else the server says is [UNKNOWN]. */
 enum class ErrorCode {
     INVALID_REQUEST,
     UNAUTHENTICATED,
@@ -12,6 +12,7 @@ enum class ErrorCode {
     CHALLENGE_EXPIRED,
     RATE_LIMITED,
     INTERNAL_ERROR,
+    ATTESTATION_REJECTED,
     UNKNOWN,
 }
 

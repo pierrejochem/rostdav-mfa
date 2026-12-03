@@ -62,9 +62,21 @@ fn all_error_codes_listed() {
         "CHALLENGE_EXPIRED",
         "RATE_LIMITED",
         "INTERNAL_ERROR",
+        "ATTESTATION_REJECTED",
     ] {
         assert!(codes.contains(&c), "missing error code {c}");
     }
+}
+
+/// A refused key attestation has its own code, so the app can tell the user that a new token
+/// will not help. The register operation says so.
+#[test]
+fn register_describes_a_refused_attestation() {
+    let d = doc();
+    let bad = &d["paths"]["/api/v1/devices/register"]["post"]["responses"]["400"];
+    let text = bad["description"].as_str().expect("register 400 has a description");
+    assert!(text.contains("ATTESTATION_REJECTED"), "{text}");
+    assert!(text.contains("INVALID_REQUEST"), "{text}");
 }
 
 #[test]

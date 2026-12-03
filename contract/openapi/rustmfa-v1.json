@@ -282,7 +282,8 @@
           "CHALLENGE_NUMBER_MISMATCH",
           "CHALLENGE_EXPIRED",
           "RATE_LIMITED",
-          "INTERNAL_ERROR"
+          "INTERNAL_ERROR",
+          "ATTESTATION_REJECTED"
         ],
         "type": "string"
       },
@@ -561,7 +562,8 @@
             "description": "Device registered and active"
           },
           "400": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/Error",
+            "description": "INVALID_REQUEST: the request is malformed, or the enrollment token is invalid or expired.\nATTESTATION_REJECTED: the server refused the key attestation, for example because the\nkey is not protected by hardware. A new token does not help. Servers from before this\ncode send INVALID_REQUEST for a refused attestation.\n"
           },
           "403": {
             "$ref": "#/components/responses/Error"

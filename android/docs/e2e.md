@@ -102,7 +102,7 @@ A hostile QR code on a real camera, notification taps, and everything in the nex
 
 Do these on a real phone before relying on the app. Tick and date each one.
 
-- [ ] **Hardware attestation.** Set `[mfa] attestation = "required"` on the server. Enroll with a phone that has a hardware-backed keystore. Registration must succeed. Then try an emulator or a rooted phone with a software keystore: registration must be refused (`INVALID_REQUEST`).
+- [ ] **Hardware attestation.** Set `[mfa] attestation = "required"` on the server. Enroll with a phone that has a hardware-backed keystore. Registration must succeed. Then try an emulator or a rooted phone with a software keystore: registration must be refused with `ATTESTATION_REJECTED`, and the app must say that a new token will not help. A Rostdav from before that code refuses with `INVALID_REQUEST`, and the app shows the token message.
 - [ ] **StrongBox.** On a phone with StrongBox, the Devices tab shows the StrongBox badge for the phone, and the server's device list agrees.
 - [ ] **Biometric prompt with a real sensor.** Approve and deny each ask for the fingerprint or face (class 3 / strong). Cancelling the prompt leaves the request open and the countdown running. Three wrong tries lock the prompt; the request can be answered after the lock ends or the PIN.
 - [ ] **Key invalidated by a second fingerprint.** After enrolling another fingerprint in the system settings, open a request and approve: the app says the key is no longer valid and offers "Reconnect device". After it, the phone is enrolled again from a new QR code. The old phone stays in the web list until it is revoked there.
