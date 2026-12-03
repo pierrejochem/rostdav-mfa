@@ -40,17 +40,25 @@ fun AddAccountScreen(onScan: () -> Unit, onManual: () -> Unit, onImport: () -> U
     }
 }
 
-/** Routes the add results to a form: [onAdded] leaves it, [onDuplicate] shows the message. Other events are not the form's. */
+/**
+ * Routes the add results to a form: [onAdded] leaves it, [onDuplicate] shows the message, and [onNotAdded] follows every
+ * save that did not add (a duplicate, a cancelled prompt, a failure), so the form can be sent again. Copied is not the form's.
+ */
 @Composable
-fun AddEvents(events: Flow<VaultEvent>, onAdded: () -> Unit, onDuplicate: () -> Unit) {
+fun AddEvents(events: Flow<VaultEvent>, onAdded: () -> Unit, onDuplicate: () -> Unit, onNotAdded: () -> Unit = {}) {
     val added by rememberUpdatedState(onAdded)
     val duplicate by rememberUpdatedState(onDuplicate)
+    val notAdded by rememberUpdatedState(onNotAdded)
     LaunchedEffect(events) {
         events.collect {
             when (it) {
                 VaultEvent.Added -> added()
-                VaultEvent.Duplicate -> duplicate()
-                else -> Unit
+                VaultEvent.Duplicate -> {
+                    duplicate()
+                    notAdded()
+                }
+                VaultEvent.UnlockToSave, is VaultEvent.Failed -> notAdded()
+                VaultEvent.Copied -> Unit
             }
         }
     }

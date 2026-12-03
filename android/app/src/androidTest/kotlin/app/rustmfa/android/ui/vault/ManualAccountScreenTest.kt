@@ -3,6 +3,9 @@ package app.rustmfa.android.ui.vault
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.autofill.ContentDataType
@@ -15,11 +18,13 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -36,6 +41,7 @@ class ManualAccountScreenTest {
     private val added = mutableListOf<OtpAccount>()
     private val form = ManualAccountForm()
     private val secret = "JBSWY3DPEHPK3PXP"
+    private var notAdded by mutableIntStateOf(0)
 
     private fun show(fontScale: Float = 1f, narrow: Boolean = false, message: String? = null) {
         val base = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
@@ -43,7 +49,7 @@ class ManualAccountScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(base, fontScale)) {
                 RustMfaTheme {
                     Box(if (narrow) Modifier.width(360.dp) else Modifier) {
-                        ManualAccountScreen(form, onAdd = { added += it }, onBack = {}, message = message)
+                        ManualAccountScreen(form, onAdd = { added += it }, onBack = {}, message = message, notAdded = notAdded)
                     }
                 }
             }
@@ -58,9 +64,69 @@ class ManualAccountScreenTest {
         field("Secret key").performTextInput(secret)
         rule.onNodeWithText("Add").performScrollTo().assertIsNotEnabled()
         field("Service").performTextInput("Example")
+        rule.onNodeWithText("Add").performScrollTo().assertIsNotEnabled()
+        field("Account name").performTextInput("alice")
         rule.onNodeWithText("Add").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, added.size)
         assertEquals("Example", added[0].issuer)
+        assertEquals("alice", added[0].label)
+    }
+
+    @Test fun aServiceAloneShowsTheNameError() {
+        show()
+        field("Service").performTextInput("Example")
+        rule.onNodeWithText("Enter an account name.").assertIsDisplayed()
+    }
+
+    private fun fillValid() {
+        field("Secret key").performTextInput(secret)
+        field("Account name").performTextInput("alice")
+    }
+
+    @Test fun aSecondTapWhileTheFirstIsInFlightAddsOnce() {
+        show()
+        fillValid()
+        rule.onNodeWithText("Add").performScrollTo().performClick()
+        rule.onNodeWithText("Add").performClick()
+        rule.waitForIdle()
+        assertEquals(1, added.size)
+        rule.onNodeWithText("Add").assertIsNotEnabled()
+    }
+
+    @Test fun anAddThatDidNotAddLetsAddBeTappedAgain() {
+        show()
+        fillValid()
+        rule.onNodeWithText("Add").performScrollTo().performClick()
+        notAdded++
+        rule.onNodeWithText("Add").assertIsEnabled().performClick()
+        assertEquals(2, added.size)
+    }
+
+    @Test fun anInvalidPeriodOpensAdvancedAndShowsItsError() {
+        form.period = "0"
+        show()
+        fillValid()
+        field("Period (seconds)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Enter a period from 1 to 3600 seconds.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anInvalidCounterOpensAdvancedAndShowsItsError() {
+        form.type = app.rustmfa.vault.OtpType.HOTP
+        form.counter = "-1"
+        show()
+        field("Starting counter").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anEmptyFormAfterARestoreShowsNoNameError() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { RustMfaTheme { ManualAccountScreen(form, onAdd = { added += it }, onBack = {}) } }
+        field("Service").performTextInput("Example")
+        field("Service").performTextClearance()
+        rule.onNodeWithText("Enter an account name.").assertIsDisplayed()
+        // the process died: the form holder is new and empty
+        form.clear()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Enter an account name.").assertDoesNotExist()
     }
 
     /** What the field draws (the input itself stays in InputText). */

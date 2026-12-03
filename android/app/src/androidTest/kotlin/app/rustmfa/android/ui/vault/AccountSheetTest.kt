@@ -81,10 +81,11 @@ class AccountSheetTest {
         rule.onNodeWithText("alice").assertIsDisplayed()
     }
 
-    @Test fun saveIsDisabledForTwoBlanks() {
+    @Test fun saveIsDisabledWithoutTheAccountName() {
         edit()
         rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
         rule.onNodeWithText("Save").assertIsEnabled()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("GitHub")
         rule.onAllNodes(hasSetTextAction())[1].performTextClearance()
         rule.onNodeWithText("Save").assertIsNotEnabled()
     }
