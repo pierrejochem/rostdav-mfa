@@ -2,6 +2,8 @@ package app.rustmfa.android.vault
 
 import app.rustmfa.vault.ImportResult
 import app.rustmfa.vault.OtpAccount
+import app.rustmfa.vault.VaultAuthRequiredException
+import app.rustmfa.vault.VaultKeyLostException
 import app.rustmfa.vault.VaultSession
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,6 +30,13 @@ class VaultRepository(
     /** The job of the unlock that holds [gate], so [reset] can cancel it. */
     @Volatile private var unlockJob: Job? = null
 
+    /**
+     * Auth-required failures of the load in a row, each after a prompt that succeeded. On API 28 a confirmed
+     * fingerprint can still leave the key unusable, so without this count the user is prompted forever. Guarded by
+     * [gate].
+     */
+    private var authFailuresAfterPrompt = 0
+
     override val isUnlocked: Boolean get() = session.isUnlocked
 
     /** True when a vault is stored. Needs no authentication and never decrypts. */
@@ -36,6 +45,10 @@ class VaultRepository(
     /**
      * Does nothing when the session is already unlocked, so no second prompt appears. A concurrent [reset] cancels
      * the calling coroutine, not only the prompt.
+     *
+     * When the prompt succeeds but the load still needs authentication, the second such failure in a row is thrown
+     * with `afterPrompt = true`, and the third as `VaultKeyLostException`. A cancelled or failed prompt does not
+     * count; a successful unlock and [reset] clear the count.
      */
     override suspend fun unlock() {
         if (session.isUnlocked) return
@@ -46,7 +59,18 @@ class VaultRepository(
             unlockJob = job
             try {
                 authenticate()
-                session.open()
+                try {
+                    session.open()
+                } catch (e: VaultAuthRequiredException) {
+                    authFailuresAfterPrompt++
+                    when {
+                        authFailuresAfterPrompt >= 3 -> throw VaultKeyLostException().apply { initCause(e) }
+                        authFailuresAfterPrompt == 2 ->
+                            throw VaultAuthRequiredException(e.lockedOut, afterPrompt = true)
+                        else -> throw e
+                    }
+                }
+                authFailuresAfterPrompt = 0
             } finally {
                 if (unlockJob === job) unlockJob = null
             }
@@ -64,7 +88,10 @@ class VaultRepository(
         val running = unlockJob
         // never cancel the caller itself (a reset from inside the unlock coroutine)
         if (running != null && running !== currentCoroutineContext()[Job]) running.cancel()
-        gate.withLock { session.reset() }
+        gate.withLock {
+            authFailuresAfterPrompt = 0
+            session.reset()
+        }
     }
 
     override fun accounts(): List<OtpAccount> = session.accounts()
