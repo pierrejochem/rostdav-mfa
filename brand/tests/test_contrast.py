@@ -37,6 +37,28 @@ class ContrastTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check_contrast.main(["--tokens", str(path)]), 1)
 
+    def run_main(self, path):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = check_contrast.main(["--tokens", str(path)])
+        return code, err.getvalue()
+
+    def test_a_missing_colour_exits_one_without_a_traceback(self):
+        data = json.loads(FIXTURE.read_text())
+        del data["colors"]["dark"]["ok"]
+        path = Path(tempfile.mkdtemp()) / "t.json"
+        path.write_text(json.dumps(data))
+        code, err = self.run_main(path)
+        self.assertEqual(code, 1)
+        self.assertIn("missing key: colors.dark.ok", err)
+
+    def test_a_malformed_json_file_exits_one(self):
+        path = Path(tempfile.mkdtemp()) / "t.json"
+        path.write_text("{not json")
+        code, err = self.run_main(path)
+        self.assertEqual(code, 1)
+        self.assertIn("tokens error:", err)
+
 
 if __name__ == "__main__":
     unittest.main()

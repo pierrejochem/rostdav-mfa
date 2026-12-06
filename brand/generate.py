@@ -6,6 +6,7 @@ the exit code is 1 when a file differs from what a fresh run would write.
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,7 +23,7 @@ COLOR_KEYS = ["rost500", "rost600", "rost700", "action", "onAction", "ink", "sla
 GRADIENT_KEYS = ["markStart", "markEnd", "iconStart", "iconEnd", "tabStart", "tabEnd"]
 SIZE_KEYS = ["headline", "title", "body", "label", "caption"]
 RADIUS_KEYS = ["chip", "card", "sheet", "button"]
-HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 class TokenError(Exception):
@@ -40,7 +41,7 @@ def _need(data, path):
 
 def _hex(data, path):
     value = _need(data, path)
-    if not isinstance(value, str) or not HEX.match(value):
+    if not isinstance(value, str) or not HEX.fullmatch(value):
         raise TokenError("not a #RRGGBB colour: %s = %r" % (".".join(path), value))
     return value.upper()
 
@@ -145,6 +146,26 @@ def apply_guide(text, table):
     return text[: a + len(GUIDE_START)] + "\n" + table + text[b:]
 
 
+def write_all(outputs):
+    """Write every (path, text) pair, or none of them.
+
+    Each text goes to a temporary file next to its target first. The temporary files
+    replace the targets only after all of them were written, and a failure removes them.
+    """
+    temps = []
+    try:
+        for path, text in outputs:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            temps.append((tmp, path))
+            tmp.write_text(text)
+        for tmp, path in temps:
+            os.replace(tmp, path)
+    finally:
+        for tmp, _ in temps:
+            tmp.unlink(missing_ok=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true")
@@ -169,9 +190,11 @@ def main(argv=None):
         for name in stale:
             print("out of date: %s (run brand/generate.py)" % name, file=sys.stderr)
         return 1 if stale else 0
-    for path, text in outputs:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+    try:
+        write_all(outputs)
+    except OSError as e:
+        print("write error: %s" % e, file=sys.stderr)
+        return 1
     return 0
 
 

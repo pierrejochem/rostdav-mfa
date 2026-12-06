@@ -110,6 +110,24 @@ class GenerateTest(unittest.TestCase):
     def test_check_fails_when_the_output_is_missing(self):
         self.assertEqual(run(self.args + ["--check"])[0], 1)
 
+    def test_a_colour_with_a_trailing_newline_is_rejected(self):
+        data = json.loads(FIXTURE.read_text())
+        data["colors"]["light"]["rost500"] = "#B8441A\n"
+        with self.assertRaises(generate.TokenError):
+            generate.validate(data)
+
+    def test_a_failed_write_leaves_the_earlier_outputs_untouched(self):
+        self.kt.write_text("old kotlin\n")
+        blocker = self.tmp / "blocker"
+        blocker.write_text("a file, not a directory")
+        args = list(self.args)
+        args[args.index("--css-out") + 1] = str(blocker / "tokens.css")
+        code, _ = run(args)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.kt.read_text(), "old kotlin\n")
+        self.assertEqual(self.guide.read_text(), self.guide_text)
+        self.assertEqual(list(self.tmp.glob("*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
