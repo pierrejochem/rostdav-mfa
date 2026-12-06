@@ -48,7 +48,7 @@ Warm, dark-first, with one accent family. The Rostdav names are Eisen (iron, nea
 | `markEnd` | `#C2491D` |
 | `iconStart` | `#2A2D35` |
 | `iconEnd` | `#15171C` |
-| `tabStart` | `#CF5524` |
+| `tabStart` | `#C74F1E` |
 | `tabEnd` | `#9A3412` |
 
 ### Type scale

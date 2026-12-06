@@ -21,7 +21,21 @@ class ContrastTest(unittest.TestCase):
         self.assertGreaterEqual(check_contrast.ratio("#767676", "#FFFFFF"), 4.5)
 
     def test_the_fixture_passes(self):
-        self.assertEqual(check_contrast.check(json.loads(FIXTURE.read_text())), [])
+        # The shared fixture keeps the old tabStart, so give the copy the shipped one.
+        data = json.loads(FIXTURE.read_text())
+        data["gradient"]["tabStart"] = "#C74F1E"
+        self.assertEqual(check_contrast.check(data), [])
+
+    def test_the_old_tab_start_fails_against_white(self):
+        data = json.loads(FIXTURE.read_text())
+        data["gradient"]["tabStart"] = "#CF5524"
+        failures = check_contrast.check(data)
+        self.assertEqual(len([f for f in failures if "gradient tabStart/white" in f]), 1, failures)
+        self.assertIn("gradient tabStart/white: 4.22:1, needs 4.5:1", failures)
+
+    def test_the_shipped_tokens_pass(self):
+        shipped = json.loads(check_contrast.DEFAULT_TOKENS.read_text())
+        self.assertEqual(check_contrast.check(shipped), [])
 
     def test_ink_equal_to_paper_fails_and_names_the_pair(self):
         data = json.loads(FIXTURE.read_text())

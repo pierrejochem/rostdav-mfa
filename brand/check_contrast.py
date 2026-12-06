@@ -23,6 +23,11 @@ PAIRS = [
     ("rost500", "paper", 3.0),
 ]
 
+# Gradient stops under the selected tab label, which is white. The gradient does not
+# change with the theme, so these are checked once.
+GRADIENT_PAIRS = [("tabStart", 4.5), ("tabEnd", 4.5)]
+GRADIENT_TEXT = "#FFFFFF"
+
 
 def _channel(c):
     c = c / 255
@@ -50,6 +55,10 @@ def check(tokens):
             r = ratio(colors[fg], colors[bg])
             if r < minimum:
                 failures.append("%s %s/%s: %.2f:1, needs %.1f:1" % (theme, fg, bg, r, minimum))
+    for stop, minimum in GRADIENT_PAIRS:
+        r = ratio(GRADIENT_TEXT, tokens["gradient"][stop])
+        if r < minimum:
+            failures.append("gradient %s/white: %.2f:1, needs %.1f:1" % (stop, r, minimum))
     return failures
 
 

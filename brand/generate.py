@@ -147,10 +147,12 @@ def apply_guide(text, table):
 
 
 def write_all(outputs):
-    """Write every (path, text) pair, or none of them.
+    """Write every (path, text) pair, staging each text first.
 
-    Each text goes to a temporary file next to its target first. The temporary files
-    replace the targets only after all of them were written, and a failure removes them.
+    Each text goes to a temporary file next to its target. If any temporary file cannot
+    be written, no target is touched and the temporary files are removed. The final
+    os.replace calls then run one after another and are not one atomic step: if a later
+    replace fails after an earlier one succeeded, the earlier targets stay updated.
     """
     temps = []
     try:
