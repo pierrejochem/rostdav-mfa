@@ -9,34 +9,42 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import java.util.concurrent.atomic.AtomicReference
 
 class AnimationSettingTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun setScale(value: Int) {
-        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("settings put global animator_duration_scale $value")
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+    private var originalScale = "1"
+
+    private fun shell(command: String): String {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) }
     }
 
-    @After fun restore() = setScale(1)
+    private fun setScale(value: String) {
+        shell("settings put global animator_duration_scale $value")
+    }
+
+    @After fun restore() = setScale(originalScale)
 
     @Test fun glassStyleFollowsTheAnimationSetting() {
+        val read = shell("settings get global animator_duration_scale").trim()
+        originalScale = if (read.toFloatOrNull() == null) "1" else read
         assumeTrue(Build.VERSION.SDK_INT >= 30)
-        setScale(1)
-        var style = GlassStyle.Solid
+        setScale("1")
+        val style = AtomicReference(GlassStyle.Solid)
         rule.setContent {
-            style = rememberGlassStyle()
+            style.set(rememberGlassStyle())
             Text("probe")
         }
-        rule.waitUntil(5_000) { style == GlassStyle.Translucent }
+        rule.waitUntil(5_000) { style.get() == GlassStyle.Translucent }
 
-        setScale(0)
-        rule.waitUntil(5_000) { style == GlassStyle.Solid }
-        assertEquals(GlassStyle.Solid, style)
+        setScale("0")
+        rule.waitUntil(5_000) { style.get() == GlassStyle.Solid }
+        assertEquals(GlassStyle.Solid, style.get())
 
-        setScale(1)
-        rule.waitUntil(5_000) { style == GlassStyle.Translucent }
-        assertEquals(GlassStyle.Translucent, style)
+        setScale("1")
+        rule.waitUntil(5_000) { style.get() == GlassStyle.Translucent }
+        assertEquals(GlassStyle.Translucent, style.get())
     }
 }

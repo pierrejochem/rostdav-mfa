@@ -2,7 +2,7 @@
 
 rostdav-mfa is the phone half of Rostdav's sign-in: a self-hosted authenticator that approves a browser login with a tap and your fingerprint, and keeps the one-time codes of the user's other accounts in an encrypted vault. Its look is Rostdav's look, signed in safely: the same folder, the same palette, the same type, with a lock on the front plate.
 
-This guide is the plain-language version of `tokens.json`. The token tables below are generated from that file (`python3 brand/generate.py`) and checked in CI, so they cannot drift from the app. The same script writes the colour resources of the app (`res/values/colors.xml` and `res/values-night/colors.xml`, used by the splash screen and the launcher), so those follow the tokens too.
+This guide is the plain-language version of `tokens.json`. The token tables below are generated from that file (`python3 brand/generate.py`) and checked in CI, so they cannot drift from the app. The same script writes the colour resources of the app (`res/values/colors.xml` and `res/values-night/colors.xml`), so those follow the tokens too. Only the `paper` colour is used from them, for `windowBackground` and `windowSplashScreenBackground` in `themes.xml`. The launcher drawables keep colour literals, and a test checks those against the tokens.
 
 ## Logo
 
