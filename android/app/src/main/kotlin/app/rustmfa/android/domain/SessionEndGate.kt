@@ -29,7 +29,10 @@ class SessionEndGate {
     }
 
     fun onSessionEnded(): Action {
-        if (openCount == 0) return Action.RestartNow
+        if (openCount == 0) {
+            ended = false
+            return Action.RestartNow
+        }
         ended = true
         return Action.Hold
     }

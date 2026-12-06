@@ -56,6 +56,13 @@ fun ApproveScreen(vm: ApproveViewModel, revoked: Boolean = false, onClose: () ->
     )
 }
 
+/** The removed-phone result alone, for a recreated activity that has no enrollment left to build a view model from. */
+@Composable
+fun RevokedApproveScreen(onClose: () -> Unit) {
+    SecureWhile(true)
+    ApproveContent(state = ChallengeState.DeviceRevoked, onPick = {}, onDeny = {}, onClose = onClose, onReconnect = {})
+}
+
 /** Stateless, so the tests can show every state. */
 @Composable
 fun ApproveContent(

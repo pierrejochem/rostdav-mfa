@@ -74,4 +74,18 @@ class SessionEndGateTest {
         gate.approveClosed()
         assertFalse(gate.hasEnded)
     }
+
+    @Test fun onSessionEndedWithNoScreenOpenLeavesHasEndedFalse() {
+        assertEquals(SessionEndGate.Action.RestartNow, gate.onSessionEnded())
+        assertFalse(gate.hasEnded)
+    }
+
+    @Test fun aConfigurationChangeCloseWithASecondScreenStillOpenKeepsTheHold() {
+        gate.approveOpened()
+        gate.approveOpened()
+        gate.onSessionEnded()
+        assertFalse(gate.approveClosed(configChange = true))
+        assertTrue(gate.hasEnded)
+        assertTrue(gate.approveClosed())
+    }
 }
