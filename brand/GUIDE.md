@@ -2,7 +2,7 @@
 
 rostdav-mfa is the phone half of Rostdav's sign-in: a self-hosted authenticator that approves a browser login with a tap and your fingerprint, and keeps the one-time codes of the user's other accounts in an encrypted vault. Its look is Rostdav's look, signed in safely: the same folder, the same palette, the same type, with a lock on the front plate.
 
-This guide is the plain-language version of `tokens.json`. The token tables below are generated from that file (`python3 brand/generate.py`) and checked in CI, so they cannot drift from the app.
+This guide is the plain-language version of `tokens.json`. The token tables below are generated from that file (`python3 brand/generate.py`) and checked in CI, so they cannot drift from the app. The same script writes the colour resources of the app (`res/values/colors.xml` and `res/values-night/colors.xml`, used by the splash screen and the launcher), so those follow the tokens too.
 
 ## Logo
 
@@ -78,14 +78,14 @@ Space Grotesk for text, headings and the wordmark (400, 500, 600, 700). JetBrain
 ## Shape, glass and motion
 
 - Radii: 12 for buttons and chips, 16 for cards, 24 for sheets, 28 for the icon. Elevation is tonal; only the floating bar and sheets cast a soft shadow.
-- **Glass** is used on the Approve sheet and the floating bar, and as the glow-orb background of the main screens. It is a soft imitation of the Rostdav web UI: a translucent gradient with a light edge, without blur. Below Android 11, and when the user turned animations off, it is a solid surface. It will not look pixel-identical to the web UI, and does not need to.
+- **Glass** is used on the Approve sheet and the floating bar, and as the glow-orb background of the main screens. It is a soft imitation of the Rostdav web UI: a translucent gradient with a light edge, without blur. Below Android 11, and when the user turned animations off in the system settings, it is a solid surface. The app follows that setting while it runs, so a change shows without a restart. It will not look pixel-identical to the web UI, and does not need to.
 - The **floating bar** is a 76 dp pill, at most 334 dp wide, 26 dp above the bottom edge. The selected tab is a rust gradient pill; the Requests tab carries a count badge (`99+` above 99). It is not shown on Approve, onboarding or reconnect.
 - Countdown rings animate smoothly and turn red in the last five seconds. Everything respects "remove animations".
 
 ## Accessibility
 
 - Touch targets are at least 48 dp; buttons are 56 dp, number choices 72 dp.
-- Number choices are announced as "Number N". Countdown rings announce the time left, not the digits. Icons that carry no information are hidden from TalkBack.
+- Number choices are announced as "Number N". A vault row announces its names and the seconds left, never the code digits or the ring. Icons that carry no information are hidden from TalkBack.
 - Nothing is clipped at 200% font size: Approve scrolls, titles end in an ellipsis, and the trailing value of a row always stays visible.
 - The floating bar has a fixed height, so it caps the system font scale at 1.3 (`MAX_BAR_FONT_SCALE` in `FloatingTabBar.kt`). Text elsewhere follows the system scale.
 - The Approve screen, the Overview while the vault is unlocked, the scan, by-hand, Check the account, backup and restore screens, and the onboarding scan and token entry block screenshots and the recents preview (`FLAG_SECURE`). Settings, Devices, Requests and the Add choice screen show no secret and do not. Pictures of them for `media/` are rendered from the composables by tests, never by weakening the flag.
