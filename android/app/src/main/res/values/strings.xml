@@ -32,7 +32,7 @@
     <string name="err_rate_limited">Too many attempts. Wait a minute and try again.</string>
     <string name="err_token_rejected">The token is wrong, used or expired. Create a new one on the server page.</string>
     <string name="err_rejected">The server refused the enrollment.</string>
-    <string name="err_attestation_refused">This server accepts only phones whose keys are protected by hardware. A new token will not help.</string>
+    <string name="err_attestation_refused">The server refused this phone's key check. A new token will not help.</string>
     <string name="approve_from">Sign-in to %1$s</string>
     <string name="approve_device">Device: %1$s</string>
     <string name="approve_location">Near: %1$s</string>
