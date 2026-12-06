@@ -68,7 +68,6 @@ class MainActivity : FragmentActivity() {
     private val pendingList = mutableStateOf<List<ChallengeDetails>>(emptyList())
     private var poller: PendingPoller? = null
     private var sessionJob: Job? = null
-    private val sessionEnd = SessionEndGate()
     private val sessionEnded = mutableStateOf(false)
 
     /** Activity scoped: the vault state, the ticker and the lifecycle hooks. */
@@ -161,10 +160,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         takeIntent(intent)
         val app = AppContainer.get(applicationContext)
+        sessionEnded.value = app.sessionEndGate.hasEnded
         app.onSessionEnded = {
             runOnUiThread {
                 // an open Approve screen shows the message itself and restarts when it closes
-                if (sessionEnd.onSessionEnded() == SessionEndGate.Action.RestartNow) {
+                if (app.sessionEndGate.onSessionEnded() == SessionEndGate.Action.RestartNow) {
                     Toast.makeText(this, R.string.result_revoked, Toast.LENGTH_LONG).show()
                     restartFresh()
                 } else {
@@ -305,8 +305,8 @@ class MainActivity : FragmentActivity() {
                             val e = enrollment
                             if (e != null) {
                                 DisposableEffect(Unit) {
-                                    sessionEnd.approveOpened()
-                                    onDispose { if (sessionEnd.approveClosed()) restartFresh() }
+                                    app.sessionEndGate.approveOpened()
+                                    onDispose { if (app.sessionEndGate.approveClosed(configChange = isChangingConfigurations)) restartFresh() }
                                 }
                                 val vm: ApproveViewModel =
                                     viewModel(key = id, factory = viewModelFactory { initializer { ApproveViewModel(app.challengeFlow(e), id) } })
