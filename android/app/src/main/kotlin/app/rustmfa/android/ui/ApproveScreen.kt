@@ -41,20 +41,24 @@ import app.rustmfa.android.ui.vault.SecureWhile
 
 /** The screen with the window flag that blocks screenshots and the recents preview. */
 @Composable
-/** [revoked] shows the removed-phone result whatever the request state is. [onReconnect] gets `true` when the approval key is invalidated (the server address is kept) and `false` otherwise. */
+/** [revoked] shows the removed-phone result unless the request already ended Approved; see [shownState]. [onReconnect] gets `true` when the approval key is invalidated (the server address is kept) and `false` otherwise. */
 fun ApproveScreen(vm: ApproveViewModel, revoked: Boolean = false, onClose: () -> Unit, onReconnect: (keyInvalidated: Boolean) -> Unit) {
     val activity = LocalActivity.current
     SecureWhile(true)
     val state by vm.state.collectAsState()
     val auth: Authenticator = { signer, msg -> authenticate(activity as FragmentActivity, signer, msg) }
     ApproveContent(
-        state = if (revoked) ChallengeState.DeviceRevoked else state,
+        state = shownState(state, revoked),
         onPick = { vm.approve(it, auth) },
         onDeny = { vm.deny(auth) },
         onClose = onClose,
         onReconnect = { onReconnect(state == ChallengeState.KeyInvalidated) },
     )
 }
+
+/** The state to show: an Approved result stands, because the login went through, and otherwise [revoked] shows the removed-phone result. */
+internal fun shownState(state: ChallengeState, revoked: Boolean): ChallengeState =
+    if (state == ChallengeState.Approved) state else if (revoked) ChallengeState.DeviceRevoked else state
 
 /** The removed-phone result alone, for a recreated activity that has no enrollment left to build a view model from. */
 @Composable
