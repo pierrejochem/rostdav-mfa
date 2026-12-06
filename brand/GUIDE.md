@@ -87,6 +87,7 @@ Space Grotesk for text, headings and the wordmark (400, 500, 600, 700). JetBrain
 - Touch targets are at least 48 dp; buttons are 56 dp, number choices 72 dp.
 - Number choices are announced as "Number N". Countdown rings announce the time left, not the digits. Icons that carry no information are hidden from TalkBack.
 - Nothing is clipped at 200% font size: Approve scrolls, titles end in an ellipsis, and the trailing value of a row always stays visible.
+- The floating bar has a fixed height, so it caps the system font scale at 1.3 (`MAX_BAR_FONT_SCALE` in `FloatingTabBar.kt`). Text elsewhere follows the system scale.
 - The Approve screen, the Overview while the vault is unlocked, the scan, by-hand, Check the account, backup and restore screens, and the onboarding scan and token entry block screenshots and the recents preview (`FLAG_SECURE`). Settings, Devices, Requests and the Add choice screen show no secret and do not. Pictures of them for `media/` are rendered from the composables by tests, never by weakening the flag.
 
 ## Voice

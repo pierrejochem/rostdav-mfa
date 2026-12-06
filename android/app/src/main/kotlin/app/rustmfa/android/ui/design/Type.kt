@@ -30,22 +30,22 @@ val EyebrowStyle: TextStyle =
 /** Space Grotesk everywhere; the scale is 28, 20, 16, 14, 12 from the tokens. */
 fun rostdavTypography(): Typography {
     val d = Typography()
-    fun TextStyle.inter(weight: FontWeight = FontWeight.Normal) = copy(fontFamily = TextFamily, fontWeight = weight)
+    fun TextStyle.spaceGrotesk(weight: FontWeight = FontWeight.Normal) = copy(fontFamily = TextFamily, fontWeight = weight)
     return Typography(
-        displayLarge = d.displayLarge.inter(),
-        displayMedium = d.displayMedium.inter(),
-        displaySmall = d.displaySmall.inter(),
-        headlineLarge = d.headlineLarge.inter(FontWeight.SemiBold).copy(fontSize = Tokens.sizeHeadline),
-        headlineMedium = d.headlineMedium.inter(FontWeight.SemiBold).copy(fontSize = Tokens.sizeHeadline),
-        headlineSmall = d.headlineSmall.inter(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
-        titleLarge = d.titleLarge.inter(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
-        titleMedium = d.titleMedium.inter(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
-        titleSmall = d.titleSmall.inter(FontWeight.Medium).copy(fontSize = Tokens.sizeBody),
-        bodyLarge = d.bodyLarge.inter().copy(fontSize = Tokens.sizeBody),
-        bodyMedium = d.bodyMedium.inter().copy(fontSize = Tokens.sizeLabel),
-        bodySmall = d.bodySmall.inter().copy(fontSize = Tokens.sizeCaption),
-        labelLarge = d.labelLarge.inter(FontWeight.Medium).copy(fontSize = Tokens.sizeLabel),
-        labelMedium = d.labelMedium.inter(FontWeight.Medium).copy(fontSize = Tokens.sizeCaption),
-        labelSmall = d.labelSmall.inter(FontWeight.Medium).copy(fontSize = Tokens.sizeCaption),
+        displayLarge = d.displayLarge.spaceGrotesk(),
+        displayMedium = d.displayMedium.spaceGrotesk(),
+        displaySmall = d.displaySmall.spaceGrotesk(),
+        headlineLarge = d.headlineLarge.spaceGrotesk(FontWeight.SemiBold).copy(fontSize = Tokens.sizeHeadline),
+        headlineMedium = d.headlineMedium.spaceGrotesk(FontWeight.SemiBold).copy(fontSize = Tokens.sizeHeadline),
+        headlineSmall = d.headlineSmall.spaceGrotesk(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
+        titleLarge = d.titleLarge.spaceGrotesk(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
+        titleMedium = d.titleMedium.spaceGrotesk(FontWeight.SemiBold).copy(fontSize = Tokens.sizeTitle),
+        titleSmall = d.titleSmall.spaceGrotesk(FontWeight.Medium).copy(fontSize = Tokens.sizeBody),
+        bodyLarge = d.bodyLarge.spaceGrotesk().copy(fontSize = Tokens.sizeBody),
+        bodyMedium = d.bodyMedium.spaceGrotesk().copy(fontSize = Tokens.sizeLabel),
+        bodySmall = d.bodySmall.spaceGrotesk().copy(fontSize = Tokens.sizeCaption),
+        labelLarge = d.labelLarge.spaceGrotesk(FontWeight.Medium).copy(fontSize = Tokens.sizeLabel),
+        labelMedium = d.labelMedium.spaceGrotesk(FontWeight.Medium).copy(fontSize = Tokens.sizeCaption),
+        labelSmall = d.labelSmall.spaceGrotesk(FontWeight.Medium).copy(fontSize = Tokens.sizeCaption),
     )
 }

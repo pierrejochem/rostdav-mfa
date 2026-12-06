@@ -10,8 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -75,21 +72,12 @@ private fun glassColors(style: GlassStyle): Pair<Color, BorderStroke?> {
     }
 }
 
-/** A sheet-shaped surface (radius 28). Translucent on API 30+, solid otherwise. */
+/** A sheet-shaped surface with the corners of [Tokens.radiusSheet]. Translucent on API 30+, solid otherwise. */
 @Composable
 fun GlassSheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val (color, border) = glassColors(rememberGlassStyle())
     Surface(modifier, shape = androidx.compose.foundation.shape.RoundedCornerShape(Tokens.radiusSheet), color = color, border = border) {
         Column(Modifier.padding(20.dp), content = content)
-    }
-}
-
-/** The bottom bar container: same glass rules, square bottom edge. */
-@Composable
-fun GlassBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    val (color, border) = glassColors(rememberGlassStyle())
-    Surface(modifier, color = color, border = border) {
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 

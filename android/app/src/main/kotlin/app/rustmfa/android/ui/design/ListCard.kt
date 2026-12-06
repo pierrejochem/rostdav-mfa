@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.rustmfa.android.ui.RustMfaTheme
 
-/** A white tonal card (radius 20) that holds [ListRow]s. */
+/** A white tonal card with the corners of [Tokens.radiusCard] that holds [ListRow]s. */
 @Composable
 fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
