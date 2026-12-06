@@ -7,6 +7,7 @@ import app.rustmfa.android.enroll.EnrollmentRepository
 import app.rustmfa.android.enroll.PushInfo
 import app.rustmfa.android.domain.ChallengeFlow
 import app.rustmfa.android.domain.GuardedApi
+import app.rustmfa.android.domain.SessionEndGate
 import app.rustmfa.android.domain.SessionGuard
 import app.rustmfa.android.net.MfaApi
 import app.rustmfa.android.domain.Delayer
@@ -45,6 +46,9 @@ class AppContainer private constructor(private val context: Context) {
     val key = KeyStoreDeviceKey(context)
     val skew = ClockSkew()
     val guard = SessionGuard(store, key)
+
+    /** One per process, so an activity recreated by a configuration change still knows the session ended. */
+    val sessionEndGate = SessionEndGate()
 
     /** Set by the activity: the server revoked this phone, the guard has wiped it, the screen must restart. */
     @Volatile var onSessionEnded: (() -> Unit)? = null

@@ -42,4 +42,50 @@ class SessionEndGateTest {
         gate.approveOpened()
         assertFalse(gate.approveClosed())
     }
+
+    @Test fun aSecondApproveScreenKeepsTheHoldWhenTheFirstCloses() {
+        gate.approveOpened()
+        gate.approveOpened()
+        assertEquals(SessionEndGate.Action.Hold, gate.onSessionEnded())
+        assertFalse(gate.approveClosed())
+        assertTrue(gate.approveClosed())
+    }
+
+    @Test fun closingMoreOftenThanOpeningDoesNotGoBelowZero() {
+        gate.approveClosed()
+        gate.approveClosed()
+        assertEquals(SessionEndGate.Action.RestartNow, gate.onSessionEnded())
+    }
+
+    @Test fun aConfigurationChangeKeepsTheEndForTheNextScreen() {
+        gate.approveOpened()
+        gate.onSessionEnded()
+        assertFalse(gate.approveClosed(configChange = true))
+        assertTrue(gate.hasEnded)
+        gate.approveOpened()
+        assertTrue(gate.approveClosed())
+    }
+
+    @Test fun hasEndedIsFalseAfterTheRestartWasSignalled() {
+        assertFalse(gate.hasEnded)
+        gate.approveOpened()
+        gate.onSessionEnded()
+        assertTrue(gate.hasEnded)
+        gate.approveClosed()
+        assertFalse(gate.hasEnded)
+    }
+
+    @Test fun onSessionEndedWithNoScreenOpenLeavesHasEndedFalse() {
+        assertEquals(SessionEndGate.Action.RestartNow, gate.onSessionEnded())
+        assertFalse(gate.hasEnded)
+    }
+
+    @Test fun aConfigurationChangeCloseWithASecondScreenStillOpenKeepsTheHold() {
+        gate.approveOpened()
+        gate.approveOpened()
+        gate.onSessionEnded()
+        assertFalse(gate.approveClosed(configChange = true))
+        assertTrue(gate.hasEnded)
+        assertTrue(gate.approveClosed())
+    }
 }

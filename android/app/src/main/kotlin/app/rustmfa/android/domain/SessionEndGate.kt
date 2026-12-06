@@ -8,21 +8,31 @@ package app.rustmfa.android.domain
 class SessionEndGate {
     enum class Action { RestartNow, Hold }
 
-    private var approveOpen = false
+    private var openCount = 0
     private var ended = false
 
-    fun approveOpened() { approveOpen = true }
+    /** True from [onSessionEnded] returning Hold until [approveClosed] signalled the restart. */
+    val hasEnded: Boolean get() = ended
 
-    /** Returns `true` when the session ended meanwhile and the app must restart now. */
-    fun approveClosed(): Boolean {
-        approveOpen = false
-        val restart = ended
+    fun approveOpened() { openCount++ }
+
+    /**
+     * Returns `true` when the last open Approve screen closed after the session ended and the app
+     * must restart now. A close caused by a configuration change keeps the end for the screen that
+     * the recreated activity opens next.
+     */
+    fun approveClosed(configChange: Boolean = false): Boolean {
+        if (openCount > 0) openCount--
+        if (openCount > 0 || !ended || configChange) return false
         ended = false
-        return restart
+        return true
     }
 
     fun onSessionEnded(): Action {
-        if (!approveOpen) return Action.RestartNow
+        if (openCount == 0) {
+            ended = false
+            return Action.RestartNow
+        }
         ended = true
         return Action.Hold
     }

@@ -16,7 +16,7 @@ import app.rustmfa.android.ui.RustMfaTheme
 
 enum class ButtonKind { Filled, Tonal, Outlined, Destructive }
 
-/** Minimum height 56 dp, radius 16. */
+/** Minimum height 56 dp, corners of [Tokens.radiusButton]. */
 @Composable
 fun BrandButton(
     text: String,

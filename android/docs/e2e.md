@@ -60,7 +60,7 @@ The audit list in the app showed the run (newest first): request created, approv
 
 ### Found after the hold-the-restart change
 
-The first version of the change held the restart but left the poller running. On its next poll it signed a request with the deleted key and the app crashed (`IllegalStateException: no key rustmfa.request`). The hold now cancels the session job and the Approve screen shows the removed-phone result at once.
+The first version of the change held the restart but left the poller running. On its next poll it signed a request with the deleted key and the app crashed (`IllegalStateException: no key rustmfa.request`). The hold now cancels the session job and the Approve screen shows the removed-phone result at once. Every open Approve screen counts toward the hold, and the end survives a rotation: after one, the removed-phone message is shown through a screen that offers only the revoked message, because the enrollment is already gone. An Approved result already shown is not replaced by that message. The rotation case was written as tests but not run on a device.
 
 ### Run with the new design
 

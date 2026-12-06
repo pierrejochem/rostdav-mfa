@@ -102,9 +102,10 @@ fun DevicesScreen(vm: DevicesViewModel, onThisPhoneRevoked: () -> Unit) {
                 }
             }
             item { Eyebrow(stringResource(R.string.devices_audit)) }
-            if (s.audit.isEmpty()) item { Text(stringResource(R.string.devices_audit_empty)) }
-            item {
-                if (s.audit.isNotEmpty()) ListCard { for (e in s.audit) ListRow(stringResource(auditText(e.event)), subtitle = e.at) }
+            if (s.audit.isEmpty()) {
+                item { Text(stringResource(R.string.devices_audit_empty)) }
+            } else {
+                item { ListCard { for (e in s.audit) ListRow(stringResource(auditText(e.event)), subtitle = e.at) } }
             }
         }
     }

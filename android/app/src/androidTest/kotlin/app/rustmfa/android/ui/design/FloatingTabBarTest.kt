@@ -17,7 +17,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -63,10 +64,10 @@ class FloatingTabBarTest {
         assertEquals(listOf("settings"), picked)
     }
 
-    @Test fun theBadgeShowsTheCountAndIsDescribed() {
+    @Test fun badgeIsReadAsOneNode() {
         rule.setContent { RustMfaTheme { FloatingTabBar(tabs, "home", {}) } }
-        rule.onNodeWithText("2").assertIsDisplayed()
-        rule.onNodeWithContentDescription("2 waiting").assertExists()
+        assertEquals(1, rule.onAllNodesWithContentDescription("2 waiting").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("2").fetchSemanticsNodes().size)
     }
 
     private val german = listOf(

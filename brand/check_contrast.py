@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import generate
+
 DEFAULT_TOKENS = Path(__file__).resolve().parent / "tokens.json"
 
 # (foreground, background, minimum ratio). 4.5 body text, 3 large text and icons.
@@ -20,6 +22,11 @@ PAIRS = [
     ("danger", "surface", 4.5),
     ("rost500", "paper", 3.0),
 ]
+
+# Gradient stops under the selected tab label, which is white. The gradient does not
+# change with the theme, so these are checked once.
+GRADIENT_PAIRS = [("tabStart", 4.5), ("tabEnd", 4.5)]
+GRADIENT_TEXT = "#FFFFFF"
 
 
 def _channel(c):
@@ -48,6 +55,10 @@ def check(tokens):
             r = ratio(colors[fg], colors[bg])
             if r < minimum:
                 failures.append("%s %s/%s: %.2f:1, needs %.1f:1" % (theme, fg, bg, r, minimum))
+    for stop, minimum in GRADIENT_PAIRS:
+        r = ratio(GRADIENT_TEXT, tokens["gradient"][stop])
+        if r < minimum:
+            failures.append("gradient %s/white: %.2f:1, needs %.1f:1" % (stop, r, minimum))
     return failures
 
 
@@ -55,7 +66,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tokens", type=Path, default=DEFAULT_TOKENS)
     args = p.parse_args(argv)
-    failures = check(json.loads(args.tokens.read_text()))
+    try:
+        tokens = generate.validate(json.loads(args.tokens.read_text()))
+    except (generate.TokenError, OSError, ValueError) as e:
+        print("tokens error: %s" % e, file=sys.stderr)
+        return 1
+    failures = check(tokens)
     for f in failures:
         print("contrast failure: " + f, file=sys.stderr)
     return 1 if failures else 0

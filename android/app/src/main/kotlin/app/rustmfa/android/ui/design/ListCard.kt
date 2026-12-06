@@ -17,11 +17,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.rustmfa.android.ui.RustMfaTheme
 
-/** A white tonal card (radius 20) that holds [ListRow]s. */
+/** A white tonal card with the corners of [Tokens.radiusCard] that holds [ListRow]s. */
 @Composable
 fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
@@ -36,7 +37,7 @@ fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 /**
  * Title and subtitle are one line each and end in an ellipsis. [trailing] stays visible but is capped at 160 dp,
  * so a long value cannot squeeze the title away. [titleMaxLines] lets facts the user must read, like a device name,
- * wrap instead of being cut.
+ * wrap instead of being cut. [chevron] draws a decorative arrow at the end that TalkBack skips.
  */
 @Composable
 fun ListRow(
@@ -47,6 +48,7 @@ fun ListRow(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     titleMaxLines: Int = 1,
+    chevron: Boolean = false,
 ) {
     val base = if (onClick != null) modifier.clickable(role = Role.Button, onClick = onClick) else modifier
     Row(
@@ -71,6 +73,14 @@ fun ListRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (chevron) {
+            Text(
+                "›",
+                Modifier.padding(start = 12.dp).clearAndSetSemantics {},
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

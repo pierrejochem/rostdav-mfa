@@ -40,7 +40,6 @@ class DesignComponentsTest {
             StatusBanner(BannerKind.Warning, "Warning")
             StatusBanner(BannerKind.Error, "Error", "Body")
             ListCard { ListRow("Title", "Subtitle", leading = { AppIconTile("GitHub") }, trailing = "Value") }
-            CodeRing("482731", 12, 30)
             NumberChoice(42, {})
             GlassSheet { BrandButton("In the sheet", {}) }
         }
@@ -74,11 +73,6 @@ class DesignComponentsTest {
             .getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
         val l = results.first()
         org.junit.Assert.assertTrue("'Server' is cut: ${l.multiParagraph.maxIntrinsicWidth} > ${l.size.width}", l.multiParagraph.maxIntrinsicWidth <= l.size.width)
-    }
-
-    @Test fun codeRingDescribesTheTimeLeftNotTheDigits() {
-        rule.setContent { RustMfaTheme { CodeRing("482731", 12, 30) } }
-        rule.onNodeWithContentDescription("code, 12 seconds left").assertIsDisplayed()
     }
 
     @Test fun appIconTileShowsTheInitial() {

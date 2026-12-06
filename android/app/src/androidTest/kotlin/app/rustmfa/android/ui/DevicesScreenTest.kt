@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rustmfa.android.crypto.KeyStoreDeviceKey
 import app.rustmfa.android.domain.SessionGuard
@@ -21,11 +22,11 @@ import org.junit.Test
 class DevicesScreenTest {
     @get:Rule val rule = createComposeRule()
 
-    private class Api : MfaApi {
+    private class Api(private val audit: List<AuditEvent> = listOf(AuditEvent("challenge_approved", "2026-11-14T10:00:00Z"), AuditEvent("weird", "2026-11-14T10:01:00Z"))) : MfaApi {
         val revoked = mutableListOf<String>()
         private fun dev(id: String, name: String) = Device(id, name, DeviceStatus.Active, PushChannel.None, "2026-11-01T10:00:00Z", null, true, false)
         override suspend fun listDevices() = listOf(dev("dev_1", "Pixel"), dev("dev_2", "Old tablet"))
-        override suspend fun listAudit() = listOf(AuditEvent("challenge_approved", "2026-11-14T10:00:00Z"), AuditEvent("weird", "2026-11-14T10:01:00Z"))
+        override suspend fun listAudit() = audit
         override suspend fun revokeDevice(id: String) { revoked += id }
         override suspend fun register(r: RegisterRequest): DeviceStatusResponse = error("unused")
         override suspend fun listChallenges(): List<ChallengeDetails> = error("unused")
@@ -74,5 +75,18 @@ class DevicesScreenTest {
             .getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
         val l = results.first()
         assertEquals(true, l.multiParagraph.maxIntrinsicWidth <= l.size.width, "'Pixel' is cut: ${l.multiParagraph.maxIntrinsicWidth} > ${l.size.width}")
+    }
+
+    /**
+     * The 12 dp gap itself is not measured here. The test checks what it can: with no events the list shows the
+     * audit heading and the empty text, and no event row.
+     */
+    @Test
+    fun emptyAuditAddsNoGap() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val vm = DevicesViewModel(Api(audit = emptyList()), "dev_1", SessionGuard(store, KeyStoreDeviceKey(ctx)))
+        rule.setContent { RustMfaTheme { DevicesScreen(vm, onThisPhoneRevoked = {}) } }
+        rule.onNodeWithText(ctx.getString(app.rustmfa.android.R.string.devices_audit_empty)).performScrollTo().assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Request approved", substring = true).fetchSemanticsNodes().size)
     }
 }

@@ -2,6 +2,7 @@ package app.rustmfa.android.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -33,5 +34,13 @@ class SettingsScreenTest {
         val at = 1_700_000_000_000L
         val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))
         assertEquals("Last backup: $date", backupSubtitle(context, at))
+    }
+
+    @Test fun settingsChevronIsNotInTheTree() {
+        rule.setContent {
+            RustMfaTheme { SettingsScreen("https://rd.example", "0.1.0", onOpenDevices = {}, onOpenBackup = {}, backupSubtitle = "No backup yet") }
+        }
+        rule.onNodeWithText("Backup").assertExists()
+        assertEquals(0, rule.onAllNodesWithText("›").fetchSemanticsNodes().size)
     }
 }

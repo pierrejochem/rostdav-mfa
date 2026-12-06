@@ -41,6 +41,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.rustmfa.android.enroll.Enrollment
 import app.rustmfa.android.ui.AppNavigation
 import app.rustmfa.android.ui.ApproveScreen
+import app.rustmfa.android.ui.RevokedApproveScreen
 import app.rustmfa.android.ui.ApproveViewModel
 import app.rustmfa.android.ui.OnboardingScreen
 import app.rustmfa.android.ui.OnboardingViewModel
@@ -68,7 +69,6 @@ class MainActivity : FragmentActivity() {
     private val pendingList = mutableStateOf<List<ChallengeDetails>>(emptyList())
     private var poller: PendingPoller? = null
     private var sessionJob: Job? = null
-    private val sessionEnd = SessionEndGate()
     private val sessionEnded = mutableStateOf(false)
 
     /** Activity scoped: the vault state, the ticker and the lifecycle hooks. */
@@ -161,10 +161,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         takeIntent(intent)
         val app = AppContainer.get(applicationContext)
+        sessionEnded.value = app.sessionEndGate.hasEnded
         app.onSessionEnded = {
             runOnUiThread {
                 // an open Approve screen shows the message itself and restarts when it closes
-                if (sessionEnd.onSessionEnded() == SessionEndGate.Action.RestartNow) {
+                if (app.sessionEndGate.onSessionEnded() == SessionEndGate.Action.RestartNow) {
                     Toast.makeText(this, R.string.result_revoked, Toast.LENGTH_LONG).show()
                     restartFresh()
                 } else {
@@ -303,11 +304,15 @@ class MainActivity : FragmentActivity() {
                         },
                         approve = { id, onClose ->
                             val e = enrollment
-                            if (e != null) {
+                            // after a rotation the revoked phone has no enrollment left: show the message alone
+                            val heldEnd = e == null && sessionEnded.value
+                            if (e != null || heldEnd) {
                                 DisposableEffect(Unit) {
-                                    sessionEnd.approveOpened()
-                                    onDispose { if (sessionEnd.approveClosed()) restartFresh() }
+                                    app.sessionEndGate.approveOpened()
+                                    onDispose { if (app.sessionEndGate.approveClosed(configChange = isChangingConfigurations)) restartFresh() }
                                 }
+                            }
+                            if (e != null) {
                                 val vm: ApproveViewModel =
                                     viewModel(key = id, factory = viewModelFactory { initializer { ApproveViewModel(app.challengeFlow(e), id) } })
                                 ApproveScreen(vm, revoked = sessionEnded.value, onClose = onClose, onReconnect = { invalidated ->
@@ -316,6 +321,8 @@ class MainActivity : FragmentActivity() {
                                         restartFresh()
                                     }
                                 })
+                            } else if (heldEnd) {
+                                RevokedApproveScreen(onClose = onClose)
                             }
                         },
                     )
