@@ -1,5 +1,6 @@
 package app.rustmfa.android.vault
 
+import android.os.Build
 import app.rustmfa.vault.ImportResult
 import app.rustmfa.vault.OtpAccount
 import app.rustmfa.vault.VaultAuthRequiredException
@@ -24,6 +25,7 @@ class VaultRepository(
     val session: VaultSession,
     private val authenticate: suspend () -> Unit,
     private val exists: suspend () -> Boolean,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) : VaultGateway {
     private val gate = Mutex()
 
@@ -31,9 +33,9 @@ class VaultRepository(
     @Volatile private var unlockJob: Job? = null
 
     /**
-     * Auth-required failures of the load in a row, each after a prompt that succeeded. On API 28 a confirmed
-     * fingerprint can still leave the key unusable, so without this count the user is prompted forever. Guarded by
-     * [gate].
+     * Auth-required failures of the load in a row, each after a prompt that succeeded. On API 28 and below a
+     * confirmed fingerprint can still leave the key unusable, so without this count the user is prompted forever.
+     * Guarded by [gate].
      */
     private var authFailuresAfterPrompt = 0
 
@@ -47,7 +49,8 @@ class VaultRepository(
      * the calling coroutine, not only the prompt.
      *
      * When the prompt succeeds but the load still needs authentication, the second such failure in a row is thrown
-     * with `afterPrompt = true`, and the third as `VaultKeyLostException`. A cancelled or failed prompt does not
+     * with `afterPrompt = true`, and on API 28 and below the third as `VaultKeyLostException`; on newer versions a
+     * failure after a prompt is a passing Keystore glitch, never a lost key, and stays `afterPrompt`. A cancelled or failed prompt does not
      * count; a successful unlock and [reset] clear the count.
      */
     override suspend fun unlock() {
@@ -64,8 +67,8 @@ class VaultRepository(
                 } catch (e: VaultAuthRequiredException) {
                     authFailuresAfterPrompt++
                     when {
-                        authFailuresAfterPrompt >= 3 -> throw VaultKeyLostException().apply { initCause(e) }
-                        authFailuresAfterPrompt == 2 ->
+                        authFailuresAfterPrompt >= 3 && sdkInt <= MAX_SDK_FOR_LOOP_GUARD -> throw VaultKeyLostException().apply { initCause(e) }
+                        authFailuresAfterPrompt >= 2 ->
                             throw VaultAuthRequiredException(e.lockedOut, afterPrompt = true)
                         else -> throw e
                     }
@@ -105,4 +108,9 @@ class VaultRepository(
     override suspend fun update(account: OtpAccount) = session.update(account)
 
     override suspend fun remove(id: String) = session.remove(id)
+
+    private companion object {
+        /** The newest API level on which a confirmed prompt can still leave the key unusable. */
+        const val MAX_SDK_FOR_LOOP_GUARD = 28
+    }
 }

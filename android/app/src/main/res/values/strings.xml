@@ -32,7 +32,7 @@
     <string name="err_rate_limited">Too many attempts. Wait a minute and try again.</string>
     <string name="err_token_rejected">The token is wrong, used or expired. Create a new one on the server page.</string>
     <string name="err_rejected">The server refused the enrollment.</string>
-    <string name="err_attestation_refused">The server refused this phone's key check. A new token will not help.</string>
+    <string name="err_attestation_refused">The server refused this phone\'s key check. A new token will not help.</string>
     <string name="approve_from">Sign-in to %1$s</string>
     <string name="approve_device">Device: %1$s</string>
     <string name="approve_location">Near: %1$s</string>
@@ -117,6 +117,7 @@
     <string name="vault_tap_to_generate">Tap to generate</string>
     <string name="vault_copied">Copied</string>
     <string name="vault_needs_reset">The vault cannot be opened</string>
+    <string name="vault_needs_reset_hint">If this keeps happening, close the app completely and open it again before you start a new vault.</string>
     <string name="vault_locked_out">Too many attempts. Unlock the phone with your PIN, pattern or password, or try again later.</string>
     <string name="vault_unlock_failed_after_prompt">The vault could not be opened after you confirmed. Try again.</string>
     <string name="vault_needs_reset_toast">The vault cannot be opened. Go back to the overview to restore it.</string>

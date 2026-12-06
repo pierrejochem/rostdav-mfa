@@ -120,6 +120,7 @@ fun AccountsSection(
             VaultUiState.NeedsReset ->
                 StateCard {
                     Text(stringResource(R.string.vault_needs_reset), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.vault_needs_reset_hint), style = MaterialTheme.typography.bodyMedium)
                     BrandButton(stringResource(R.string.vault_restore), onRestore, Modifier.fillMaxWidth())
                     BrandButton(stringResource(R.string.vault_new), onNewVault, Modifier.fillMaxWidth(), ButtonKind.Outlined)
                 }

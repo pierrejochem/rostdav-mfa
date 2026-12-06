@@ -271,8 +271,15 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `on API 29 and above auth-required after a prompt never reports a lost key`() = runTest {
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false }, sdkInt = 29)
+        assertFalse(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt)
+        repeat(5) { assertTrue(assertFailsWith<VaultAuthRequiredException> { repo.unlock() }.afterPrompt) }
+    }
+
+    @Test
     fun `a third auth-required after a successful prompt reports a lost key`() = runTest {
-        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false })
+        val repo = VaultRepository(VaultSession(AuthFailingStore(), { now }), {}, { false }, sdkInt = 28)
         assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
         assertFailsWith<VaultAuthRequiredException> { repo.unlock() }
         val lost = assertFailsWith<VaultKeyLostException> { repo.unlock() }
