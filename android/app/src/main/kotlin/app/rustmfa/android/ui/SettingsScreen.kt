@@ -41,8 +41,8 @@ fun SettingsScreen(server: String, version: String, onOpenDevices: () -> Unit, o
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
         }
         ListCard {
-            ListRow(stringResource(R.string.settings_devices), subtitle = stringResource(R.string.settings_devices_hint), trailing = "›", onClick = onOpenDevices)
-            ListRow(stringResource(R.string.settings_backup), subtitle = backupSubtitle, trailing = "›", onClick = onOpenBackup)
+            ListRow(stringResource(R.string.settings_devices), subtitle = stringResource(R.string.settings_devices_hint), chevron = true, onClick = onOpenDevices)
+            ListRow(stringResource(R.string.settings_backup), subtitle = backupSubtitle, chevron = true, onClick = onOpenBackup)
             ListRow(stringResource(R.string.settings_server), trailing = server)
             ListRow(stringResource(R.string.settings_version, version))
         }

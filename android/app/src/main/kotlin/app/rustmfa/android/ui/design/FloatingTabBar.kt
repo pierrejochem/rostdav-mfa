@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,7 +150,7 @@ private fun Tab(tab: FloatingTab, selected: Boolean, dark: Boolean, modifier: Mo
 @Composable
 private fun Badge(text: String, count: Int, ring: Color, modifier: Modifier) {
     val description = pluralStringResource(R.plurals.badge_waiting, count, count)
-    Box(modifier.background(ring, RoundedCornerShape(11.dp)).padding(2.dp).semantics { contentDescription = description }) {
+    Box(modifier.background(ring, RoundedCornerShape(11.dp)).padding(2.dp).clearAndSetSemantics { contentDescription = description }) {
         Box(
             Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 18.dp).background(Tokens.Dark.rost600, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
