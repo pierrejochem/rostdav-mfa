@@ -41,6 +41,7 @@ import app.rustmfa.android.ui.design.LightDarkPreview
 import app.rustmfa.android.ui.design.StatusBanner
 import app.rustmfa.android.vault.NO_MESSAGE
 import app.rustmfa.android.vault.RestoreState
+import app.rustmfa.android.vault.VaultUiState
 import app.rustmfa.android.vault.VaultViewModel
 import app.rustmfa.android.vault.backupMessage
 
@@ -52,11 +53,14 @@ import app.rustmfa.android.vault.backupMessage
 @Composable
 fun RestoreScreen(vm: VaultViewModel, onDone: () -> Unit, onBack: () -> Unit) {
     val state by vm.restore.state.collectAsState()
+    // Restore is only reachable from NeedsReset, so a missing vault here means the reset already ran
+    val vaultState by vm.state.collectAsState()
     var source by rememberSaveable { mutableStateOf<Uri?>(null) }
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) source = uri }
     RestoreContent(
         state = state,
         askPassphrase = source != null,
+        vaultGone = vaultState == VaultUiState.NoVault,
         onPick = { openLauncher.launch(BACKUP_TYPES) },
         onDecrypt = { passphrase ->
             val picked = source
@@ -78,7 +82,8 @@ fun RestoreScreen(vm: VaultViewModel, onDone: () -> Unit, onBack: () -> Unit) {
 /**
  * The restore screen without the picker. Pick a file, enter the passphrase ([onDecrypt] gets a fresh array the
  * receiver zeroes), then [RestoreState.Decrypted] asks "This replaces the unreadable vault": Replace calls
- * [onConfirm], Cancel drops the decrypted list ([onAbandon]) and resets nothing. [RestoreState.FinishPending] (and a
+ * [onConfirm], Cancel drops the decrypted list ([onAbandon]) and resets nothing; a tap outside the dialog keeps it.
+ * With [vaultGone] (the reset already ran) Idle says so. [RestoreState.FinishPending] (and a
  * failure after the reset) offers "Finish restoring"; leaving then asks first, because the old vault is gone and the
  * kept list is the only copy. Leaving before the reset drops the list. While working, the buttons and Back are off.
  * The screen holds FLAG_SECURE itself.
@@ -87,6 +92,7 @@ fun RestoreScreen(vm: VaultViewModel, onDone: () -> Unit, onBack: () -> Unit) {
 fun RestoreContent(
     state: RestoreState,
     askPassphrase: Boolean,
+    vaultGone: Boolean,
     onPick: () -> Unit,
     onDecrypt: (passphrase: CharArray) -> Unit,
     onCancelPassphrase: () -> Unit,
@@ -116,7 +122,11 @@ fun RestoreContent(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.vault_restore), style = MaterialTheme.typography.headlineMedium)
         when (state) {
-            RestoreState.Idle, RestoreState.Decrypted -> Text(stringResource(R.string.restore_text), style = MaterialTheme.typography.bodyMedium)
+            RestoreState.Idle -> {
+                val text = if (vaultGone) R.string.restore_text_after_reset else R.string.restore_text
+                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+            }
+            RestoreState.Decrypted -> Text(stringResource(R.string.restore_text), style = MaterialTheme.typography.bodyMedium)
             RestoreState.Working -> {
                 val text = stringResource(R.string.restore_working)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -147,7 +157,7 @@ fun RestoreContent(
     }
 
     if (askPassphrase && !working) RestorePassphraseDialog(onDecrypt, onCancelPassphrase)
-    if (state == RestoreState.Decrypted) ConfirmReplaceDialog(onConfirm = onConfirm, onDismiss = onAbandon)
+    if (state == RestoreState.Decrypted) ConfirmReplaceDialog(onConfirm = onConfirm, onCancel = onAbandon)
     if (askAbandon && afterReset) {
         AbandonDialog(
             onConfirm = {
@@ -161,16 +171,17 @@ fun RestoreContent(
 }
 
 @Composable
-private fun ConfirmReplaceDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun ConfirmReplaceDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        // only Cancel drops the decrypted list; a stray tap outside or Back keeps it
+        onDismissRequest = {},
         title = { Text(stringResource(R.string.vault_restore)) },
         text = { Text(stringResource(R.string.restore_confirm_text)) },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.restore_replace)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vault_cancel)) }
+            TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vault_cancel)) }
         },
     )
 }
@@ -208,4 +219,4 @@ fun NewVaultDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 @LightDarkPreview
 @Composable
-private fun RestorePreview() = RustMfaTheme { RestoreContent(RestoreState.FinishPending, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+private fun RestorePreview() = RustMfaTheme { RestoreContent(RestoreState.FinishPending, false, false, {}, {}, {}, {}, {}, {}, {}, {}) }

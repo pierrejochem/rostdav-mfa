@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,7 +45,8 @@ fun confirmCode(account: OtpAccount, epochSeconds: Long): String =
 
 /**
  * A scanned account before it is saved: the names can be changed, the settings are shown, and [firstCode] lets the
- * user compare with the service. Add is off while both names are blank. [message] is an error banner (a duplicate).
+ * user compare with the service. Add is off while the account name is blank. [message] is an error banner (a duplicate).
+ * Add calls [onAdd] once and stays off until [notAdded] changes (a save that did not add, so the user may try again).
  */
 @Composable
 fun ConfirmAccountScreen(
@@ -53,11 +55,14 @@ fun ConfirmAccountScreen(
     onAdd: (issuer: String, label: String) -> Unit,
     onBack: () -> Unit,
     message: String? = null,
+    notAdded: Int = 0,
 ) {
     // live codes of an account not yet saved: secure whatever the vault state
     SecureWhile(true)
     var issuer by rememberSaveable { mutableStateOf(account.issuer) }
     var label by rememberSaveable { mutableStateOf(account.label) }
+    // one onAdd per save; not saveable, because a process death also ends the save
+    var submitted by remember(notAdded) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.vault_confirm_title), style = MaterialTheme.typography.headlineMedium)
         if (message != null) StatusBanner(BannerKind.Error, message)
@@ -77,8 +82,13 @@ fun ConfirmAccountScreen(
         Text(groupCode(firstCode), Modifier.testTag("confirm-code"), style = CodeStyle)
         BrandButton(
             stringResource(R.string.vault_add_button),
-            onClick = { onAdd(issuer.trim(), label.trim()) },
-            enabled = issuer.isNotBlank() || label.isNotBlank(),
+            onClick = {
+                if (!submitted && label.isNotBlank()) {
+                    submitted = true
+                    onAdd(issuer.trim(), label.trim())
+                }
+            },
+            enabled = label.isNotBlank() && !submitted,
             modifier = Modifier.fillMaxWidth(),
         )
         BrandButton(stringResource(R.string.back), onClick = onBack, kind = ButtonKind.Outlined, modifier = Modifier.fillMaxWidth())

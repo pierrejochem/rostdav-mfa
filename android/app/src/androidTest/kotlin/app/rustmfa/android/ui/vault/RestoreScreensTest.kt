@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import app.rustmfa.android.ui.RustMfaTheme
 import app.rustmfa.android.vault.RestoreState
 import app.rustmfa.vault.BackupDecryptException
@@ -38,6 +39,7 @@ class RestoreScreensTest {
     private val calls = mutableListOf<String>()
     private var state by mutableStateOf<RestoreState>(RestoreState.Idle)
     private var askPassphrase by mutableStateOf(false)
+    private var vaultGone by mutableStateOf(false)
 
     private fun scaled(fontScale: Float, narrow: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) {
         val base = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
@@ -52,6 +54,7 @@ class RestoreScreensTest {
         RestoreContent(
             state = state,
             askPassphrase = askPassphrase,
+            vaultGone = vaultGone,
             onPick = { calls += "pick" },
             onDecrypt = { p -> calls += "decrypt:${String(p)}" },
             onCancelPassphrase = {
@@ -79,6 +82,35 @@ class RestoreScreensTest {
         // the decrypted list is dropped; nothing was reset
         assertEquals(listOf("abandon"), calls)
         rule.onNodeWithText("This replaces the unreadable vault").assertDoesNotExist()
+    }
+
+    @Test fun aTapOutsideTheConfirmDialogKeepsTheListAndCancelStillDropsIt() {
+        state = RestoreState.Decrypted
+        show()
+        rule.onNodeWithText("This replaces the unreadable vault").assertIsDisplayed()
+        // a tap high above the centred dialog, on the scrim
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.click(device.displayWidth / 2, device.displayHeight / 10)
+        rule.waitForIdle()
+        assertEquals(emptyList(), calls)
+        rule.onNodeWithText("This replaces the unreadable vault").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("abandon"), calls)
+        rule.onNodeWithText("This replaces the unreadable vault").assertDoesNotExist()
+    }
+
+    @Test fun idleAfterAResetSaysTheVaultIsAlreadyDeleted() {
+        vaultGone = true
+        show()
+        rule.onNodeWithText("The unreadable vault is already deleted. Choose the backup file again to restore it.").assertIsDisplayed()
+        rule.onNodeWithText("The unreadable vault is replaced only after you confirm", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun idleBeforeAResetKeepsTheUsualText() {
+        show()
+        rule.onNodeWithText("The unreadable vault is replaced only after you confirm", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("The unreadable vault is already deleted", substring = true).assertDoesNotExist()
     }
 
     @Test fun replaceCallsConfirm() {
@@ -175,7 +207,7 @@ class RestoreScreensTest {
         assertEquals(listOf("dismiss"), calls)
         open = true
         rule.onNodeWithText("Delete and start new").performClick()
-        assertTrue("confirm" in calls)
+        assertEquals(listOf("dismiss", "confirm"), calls)
     }
 
     @Test fun usableAt360DpAndTwiceTheFontSize() {

@@ -12,7 +12,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ManualAccountFormTest {
-    private fun form(secret: String = "JBSWY3DPEHPK3PXP", issuer: String = "Example", label: String = "") =
+    private fun form(secret: String = "JBSWY3DPEHPK3PXP", issuer: String = "Example", label: String = "alice") =
         ManualAccountForm().apply {
             this.secret = secret
             this.issuer = issuer
@@ -22,11 +22,11 @@ class ManualAccountFormTest {
     private fun ManualAccountForm.errors() = assertIs<FormResult.Invalid>(validate()).errors
 
     @Test
-    fun `a base32 secret with an issuer is valid with the defaults`() {
+    fun `a base32 secret with a service and a name is valid with the defaults`() {
         val account = assertIs<FormResult.Valid>(form().validate()).account
         assertEquals(OtpType.TOTP, account.type)
         assertEquals("Example", account.issuer)
-        assertEquals("", account.label)
+        assertEquals("alice", account.label)
         assertEquals(OtpAlgorithm.SHA1, account.algorithm)
         assertEquals(6, account.digits)
         assertEquals(30, account.period)
@@ -44,6 +44,13 @@ class ManualAccountFormTest {
     @Test
     fun `both names blank give the Name error`() {
         val errors = form(issuer = " ", label = "").errors()
+        assertEquals(R.string.vault_error_name, errors[Field.Name])
+        assertEquals(setOf(Field.Name), errors.keys)
+    }
+
+    @Test
+    fun `an issuer alone gives the Name error`() {
+        val errors = form(issuer = "Example", label = " ").errors()
         assertEquals(R.string.vault_error_name, errors[Field.Name])
         assertEquals(setOf(Field.Name), errors.keys)
     }
@@ -126,7 +133,7 @@ class ManualAccountFormTest {
 
     @Test
     fun `clear empties the secret and the names`() {
-        val f = form(label = "alice")
+        val f = form()
         f.clear()
         assertEquals("", f.secret)
         assertEquals("", f.issuer)

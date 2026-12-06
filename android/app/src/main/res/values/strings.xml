@@ -32,6 +32,7 @@
     <string name="err_rate_limited">Too many attempts. Wait a minute and try again.</string>
     <string name="err_token_rejected">The token is wrong, used or expired. Create a new one on the server page.</string>
     <string name="err_rejected">The server refused the enrollment.</string>
+    <string name="err_attestation_refused">The server refused this phone\'s key check. A new token will not help.</string>
     <string name="approve_from">Sign-in to %1$s</string>
     <string name="approve_device">Device: %1$s</string>
     <string name="approve_location">Near: %1$s</string>
@@ -116,6 +117,10 @@
     <string name="vault_tap_to_generate">Tap to generate</string>
     <string name="vault_copied">Copied</string>
     <string name="vault_needs_reset">The vault cannot be opened</string>
+    <string name="vault_needs_reset_hint">If this keeps happening, close the app completely and open it again before you start a new vault.</string>
+    <string name="vault_locked_out">Too many attempts. Unlock the phone with your PIN, pattern or password, or try again later.</string>
+    <string name="vault_unlock_failed_after_prompt">The vault could not be opened after you confirmed. Try again.</string>
+    <string name="vault_needs_reset_toast">The vault cannot be opened. Go back to the overview to restore it.</string>
     <string name="vault_restore">Restore from a backup</string>
     <string name="vault_new">Start a new vault</string>
     <string name="vault_nudge_title">No backup yet</string>
@@ -132,6 +137,7 @@
     <string name="vault_delete_text">Delete %1$s? You can only get it back from a backup, or by adding it again at the service.</string>
     <string name="vault_unlock_to_save">Unlock to save</string>
     <string name="vault_hotp_next">Next code</string>
+    <string name="vault_hotp_generate">Generate code</string>
     <plurals name="vault_row_description">
         <item quantity="one">%1$s, %2$d second left</item>
         <item quantity="other">%1$s, %2$d seconds left</item>
@@ -155,7 +161,7 @@
     <string name="vault_confirm_code_hint">Compare this code with the one the service shows.</string>
     <string name="vault_scan_denied">Camera access was denied. You can still enter the account by hand.</string>
     <string name="vault_error_secret">The secret key is not valid.</string>
-    <string name="vault_error_name">Enter a service or an account name.</string>
+    <string name="vault_error_name">Enter an account name.</string>
     <string name="vault_error_period">Enter a period from 1 to 3600 seconds.</string>
     <string name="vault_error_counter">Enter a counter of 0 or more.</string>
     <string name="settings_backup">Backup</string>
@@ -187,6 +193,7 @@
     <string name="backup_error_again">The backup was not saved. Enter the passphrase again and save once more.</string>
     <string name="vault_new_failed">The vault could not be deleted. Try again.</string>
     <string name="restore_text">Choose the backup file and enter its passphrase. The unreadable vault is replaced only after you confirm.</string>
+    <string name="restore_text_after_reset">The unreadable vault is already deleted. Choose the backup file again to restore it.</string>
     <string name="restore_working">Working on the restore</string>
     <string name="restore_confirm_text">This replaces the unreadable vault</string>
     <string name="restore_replace">Replace</string>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -32,7 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.rustmfa.android.R
@@ -70,6 +74,8 @@ fun AccountsSection(
     onCopy: (String) -> Unit,
     onGenerate: (String) -> Unit,
     onOpenMenu: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit,
     onBackup: () -> Unit,
     onDismissNudge: () -> Unit,
     onRestore: () -> Unit,
@@ -114,12 +120,13 @@ fun AccountsSection(
             VaultUiState.NeedsReset ->
                 StateCard {
                     Text(stringResource(R.string.vault_needs_reset), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.vault_needs_reset_hint), style = MaterialTheme.typography.bodyMedium)
                     BrandButton(stringResource(R.string.vault_restore), onRestore, Modifier.fillMaxWidth())
                     BrandButton(stringResource(R.string.vault_new), onNewVault, Modifier.fillMaxWidth(), ButtonKind.Outlined)
                 }
             is VaultUiState.Unlocked ->
                 ListCard {
-                    for (row in state.rows) AccountRowItem(row, onCopy, onGenerate, onOpenMenu)
+                    for (row in state.rows) AccountRowItem(row, onCopy, onGenerate, onOpenMenu, onEdit, onDelete)
                 }
         }
     }
@@ -144,11 +151,21 @@ private fun Nudge(onBackup: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * Tap copies (or generates a HOTP code that is not shown yet), long-press opens the menu. TalkBack reads the names
- * and the seconds left, never the digits, and gets Copy, Edit and Delete as custom actions.
+ * Tap copies (or generates a HOTP code that is not shown yet), long-press opens the menu. The code sits beside the
+ * names, or under them at full width when it would leave the names less than [MinNamesWidth]. TalkBack reads the names
+ * and the seconds left, never the digits (the row replaces its children's semantics), and gets Copy (Generate code on
+ * a HOTP row with no code yet), Next code (a HOTP row with a code), Edit and Delete as custom actions; Edit and Delete
+ * open their dialogs directly.
  */
 @Composable
-private fun AccountRowItem(row: AccountRow, onCopy: (String) -> Unit, onGenerate: (String) -> Unit, onOpenMenu: (String) -> Unit) {
+private fun AccountRowItem(
+    row: AccountRow,
+    onCopy: (String) -> Unit,
+    onGenerate: (String) -> Unit,
+    onOpenMenu: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
     val generate = row.type == OtpType.HOTP && row.code == null
     val title = row.issuer.ifEmpty { row.label }
     val subtitle = row.label.takeIf { row.issuer.isNotEmpty() && it.isNotEmpty() }
@@ -158,60 +175,115 @@ private fun AccountRowItem(row: AccountRow, onCopy: (String) -> Unit, onGenerate
     val copy = stringResource(R.string.vault_action_copy)
     val edit = stringResource(R.string.vault_action_edit)
     val delete = stringResource(R.string.vault_action_delete)
-    Row(
+    val next = stringResource(R.string.vault_hotp_next)
+    val generateLabel = stringResource(R.string.vault_hotp_generate)
+    // the next-code button below is hidden with the rest of the row, so a HOTP row with a code offers it as an action
+    val actions =
+        listOfNotNull(
+            if (generate) CustomAccessibilityAction(generateLabel) { onGenerate(row.id); true } else CustomAccessibilityAction(copy) { onCopy(row.id); true },
+            if (row.type == OtpType.HOTP && !generate) CustomAccessibilityAction(next) { onGenerate(row.id); true } else null,
+            CustomAccessibilityAction(edit) { onEdit(row.id); true },
+            CustomAccessibilityAction(delete) { onDelete(row.id); true },
+        )
+    val code = row.code
+    val measurer = rememberTextMeasurer()
+    val codeStyle = LocalTextStyle.current.merge(RowCodeStyle)
+    val density = LocalDensity.current
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .testTag("account-row-${row.id}")
             .combinedClickable(
+                onClickLabel = if (generate) generateLabel else copy,
                 onClick = { if (generate) onGenerate(row.id) else onCopy(row.id) },
                 onLongClick = { onOpenMenu(row.id) },
             )
-            .semantics {
+            .clearAndSetSemantics {
                 contentDescription = description
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction(copy) { if (generate) onGenerate(row.id) else onCopy(row.id); true },
-                        CustomAccessibilityAction(edit) { onOpenMenu(row.id); true },
-                        CustomAccessibilityAction(delete) { onOpenMenu(row.id); true },
-                    )
+                customActions = actions
             }
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        AppIconTile(title)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // measured, not guessed from the font scale: the code goes under the names when it would leave them too little room
+        val beside =
+            code == null || run {
+                val codeWidth = with(density) { measurer.measure(code, codeStyle, maxLines = 1, softWrap = false).size.width.toDp() }
+                val trailing = if (row.type == OtpType.TOTP) RingWidth else NextButtonWidth
+                maxWidth - TileWidth - CodeGap - codeWidth - CodeGap - trailing >= MinNamesWidth
             }
-        }
-        val code = row.code
-        if (code == null) {
-            Text(
-                stringResource(R.string.vault_tap_to_generate),
-                Modifier.padding(start = 12.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
-            )
-        } else {
-            val color = if (row.urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            Text(
-                code,
-                Modifier.padding(start = 12.dp).then(if (row.urgent) Modifier.testTag("account-urgent-${row.id}") else Modifier),
-                style = RowCodeStyle,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (row.type == OtpType.TOTP) {
-                Ring(row.secondsLeft, row.period, row.urgent, Modifier.padding(start = 8.dp).testTag("account-ring-${row.id}"))
-            } else {
-                IconButton(onClick = { onGenerate(row.id) }, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.vault_hotp_next))
+        if (beside) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AppIconTile(title)
+                Names(title, subtitle, Modifier.weight(1f).padding(start = CodeGap))
+                if (code == null) {
+                    Text(
+                        stringResource(R.string.vault_tap_to_generate),
+                        Modifier.padding(start = CodeGap),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                    )
+                } else {
+                    Code(row, code, Modifier.padding(start = CodeGap))
+                    Trailing(row, onGenerate)
                 }
             }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    AppIconTile(title)
+                    Names(title, subtitle, Modifier.weight(1f).padding(start = CodeGap))
+                }
+                // a row without a code always fits, so code is not null here
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Code(row, code, Modifier.weight(1f))
+                    Trailing(row, onGenerate)
+                }
+            }
+        }
+    }
+}
+
+/** The room the row keeps for the names before the code moves under them. */
+private val MinNamesWidth = 72.dp
+private val TileWidth = 40.dp
+private val CodeGap = 12.dp
+private val RingWidth = 44.dp // 8 dp gap and the 36 dp ring
+private val NextButtonWidth = 48.dp
+
+@Composable
+private fun Names(title: String, subtitle: String?, modifier: Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) {
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun Code(row: AccountRow, code: String, modifier: Modifier) {
+    val color = if (row.urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Text(
+        code,
+        modifier.then(if (row.urgent) Modifier.testTag("account-urgent-${row.id}") else Modifier),
+        style = RowCodeStyle,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/** The countdown ring of a TOTP row, or the next-code button of a HOTP row. */
+@Composable
+private fun Trailing(row: AccountRow, onGenerate: (String) -> Unit) {
+    if (row.type == OtpType.TOTP) {
+        Ring(row.secondsLeft, row.period, row.urgent, Modifier.padding(start = 8.dp).testTag("account-ring-${row.id}"))
+    } else {
+        IconButton(onClick = { onGenerate(row.id) }, modifier = Modifier.size(NextButtonWidth)) {
+            Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.vault_hotp_next))
         }
     }
 }
@@ -246,6 +318,6 @@ private fun AccountsPreview() =
                     AccountRow("3", "Counter", "bob", OtpType.HOTP, null, 0, 30, false),
                 ),
             ),
-            showNudge = true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+            showNudge = true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
         )
     }

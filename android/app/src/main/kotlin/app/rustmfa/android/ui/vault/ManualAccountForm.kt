@@ -44,7 +44,7 @@ class ManualAccountForm {
             null
         }
         if (bytes == null || bytes.isEmpty()) errors[Field.Secret] = R.string.vault_error_secret
-        if (issuer.isBlank() && label.isBlank()) errors[Field.Name] = R.string.vault_error_name
+        if (label.isBlank()) errors[Field.Name] = R.string.vault_error_name
         val periodValue = period.trim().toIntOrNull()?.takeIf { it in 1..3600 }
         if (type == OtpType.TOTP && periodValue == null) errors[Field.Period] = R.string.vault_error_period
         val counterValue = counter.trim().toLongOrNull()?.takeIf { it >= 0 }

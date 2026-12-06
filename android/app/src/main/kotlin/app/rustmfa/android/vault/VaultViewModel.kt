@@ -13,6 +13,7 @@ import app.rustmfa.vault.VaultLockedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
@@ -72,7 +73,18 @@ class VaultViewModel(
     private val _showNudge = MutableStateFlow(false)
     val showNudge: StateFlow<Boolean> = _showNudge.asStateFlow()
 
+    private val _openAdd = MutableStateFlow(false)
+
+    /** True once [requestAdd] has the vault open: the UI opens the Add screen and calls [addOpened]. */
+    val openAdd: StateFlow<Boolean> = _openAdd.asStateFlow()
+
+    /** The add gate in flight, so a second tap shows no second prompt. */
+    private var addRequest: Job? = null
+
     private val hotpCodes = mutableMapOf<String, String>()
+
+    /** The pending clipboard clear of the last copy; a new copy cancels it, so each copy is cleared once, 30 s on. */
+    private var clearJob: Job? = null
 
     /** The prompt this view model is showing, so a reset can dismiss it first (a reset waits for an open prompt). */
     private var unlocking: Deferred<Unit>? = null
@@ -116,6 +128,20 @@ class VaultViewModel(
         }
     }
 
+    /**
+     * Opens the vault for the add flow ([ensureUnlocked]) and then raises [openAdd]. It runs on this view model's
+     * scope, so a rotation during the prompt does not cancel it. A cancelled prompt leaves [openAdd] false.
+     */
+    fun requestAdd() {
+        if (addRequest?.isActive == true) return
+        addRequest = viewModelScope.launch { if (ensureUnlocked()) _openAdd.value = true }
+    }
+
+    /** The UI has opened the Add screen. */
+    fun addOpened() {
+        _openAdd.value = false
+    }
+
     fun lock() {
         launchSafely {
             gateway.lock()
@@ -156,7 +182,8 @@ class VaultViewModel(
             }
             clipboard.copySensitive(code)
             _events.emit(VaultEvent.Copied)
-            appScope.launch {
+            clearJob?.cancel()
+            clearJob = appScope.launch {
                 delayer.delay(CLIPBOARD_CLEAR_MILLIS)
                 clipboard.clearIfStillOurs(code)
             }
@@ -173,18 +200,23 @@ class VaultViewModel(
         }
     }
 
+    /** Adds [account] and zeroes its secret when done: the caller hands over its own copy. */
     fun addAccount(account: OtpAccount) {
         launchSafely {
             try {
                 val result = saving { gateway.import(listOf(account)) } ?: return@launchSafely
                 _events.emit(if (result.added > 0) VaultEvent.Added else VaultEvent.Duplicate)
             } finally {
-                reload()
+                try {
+                    reload()
+                } finally {
+                    account.secret.fill(0)
+                }
             }
         }
     }
 
-    /** Changes the service and account name only. */
+    /** Changes the service and account name only, both trimmed. */
     fun updateAccount(id: String, issuer: String, label: String) {
         launchSafely {
             try {
@@ -192,7 +224,7 @@ class VaultViewModel(
                     val accounts = gateway.accounts()
                     try {
                         val target = accounts.firstOrNull { it.id == id } ?: throw NoSuchElementException("no such account")
-                        gateway.update(target.copy(issuer = issuer, label = label))
+                        gateway.update(target.copy(issuer = issuer.trim(), label = label.trim()))
                     } finally {
                         accounts.forEach { it.secret.fill(0) }
                     }
@@ -216,9 +248,10 @@ class VaultViewModel(
     /**
      * "Start a new vault" after the confirm: dismisses a prompt that is still open, deletes the unreadable vault and
      * shows [VaultUiState.NoVault] (the next add creates the new one). A failed reset stays at
-     * [VaultUiState.NeedsReset] with a message.
+     * [VaultUiState.NeedsReset] with a message. Does nothing unless the state is [VaultUiState.NeedsReset].
      */
     fun startNewVault() {
+        if (_state.value != VaultUiState.NeedsReset) return
         launchSafely {
             cancelUnlock()
             try {
@@ -240,8 +273,12 @@ class VaultViewModel(
         launchSafely { restore.start({ files.read(source, MAX_BACKUP_BYTES) }, passphrase) }
     }
 
-    /** After the confirm: dismisses an open prompt, then reset, prompt and import (see [RestoreFlow]). */
+    /**
+     * After the confirm: dismisses an open prompt, then reset, prompt and import (see [RestoreFlow]). Does nothing
+     * unless the state is [VaultUiState.NeedsReset].
+     */
     fun restoreConfirm() {
+        if (_state.value != VaultUiState.NeedsReset) return
         launchSafely {
             try {
                 cancelUnlock()
@@ -302,21 +339,38 @@ class VaultViewModel(
         }
     }
 
-    /** False when the vault stays closed; a cancelled prompt emits [VaultEvent.UnlockToSave] only [forSave]. */
+    /**
+     * False when the vault stays closed. A lockout or a failure after a confirmed prompt says so (lockout first); a
+     * plain cancel, or a lock racing the unlock, emits [VaultEvent.UnlockToSave] only [forSave]. A lost key or a
+     * corrupt vault moves to [VaultUiState.NeedsReset], with a message only [forSave] (the card explains it otherwise).
+     * Each failure emits at most one event.
+     */
     private suspend fun tryUnlock(forSave: Boolean): Boolean =
         try {
             promptUnlock()
             true
         } catch (e: VaultAuthRequiredException) {
+            when {
+                e.lockedOut -> _events.emit(VaultEvent.Failed(R.string.vault_locked_out))
+                e.afterPrompt -> _events.emit(VaultEvent.Failed(R.string.vault_unlock_failed_after_prompt))
+                forSave -> _events.emit(VaultEvent.UnlockToSave)
+            }
+            false
+        } catch (e: VaultLockedException) {
             if (forSave) _events.emit(VaultEvent.UnlockToSave)
             false
         } catch (e: VaultKeyLostException) {
-            setState(VaultUiState.NeedsReset)
+            needsReset(forSave)
             false
         } catch (e: VaultCorruptException) {
-            setState(VaultUiState.NeedsReset)
+            needsReset(forSave)
             false
         }
+
+    private suspend fun needsReset(forSave: Boolean) {
+        setState(VaultUiState.NeedsReset)
+        if (forSave) _events.emit(VaultEvent.Failed(R.string.vault_needs_reset_toast))
+    }
 
     /**
      * Runs the gateway's unlock as a job [cancelUnlock] can stop (which dismisses the prompt). A prompt stopped that
@@ -342,12 +396,25 @@ class VaultViewModel(
         unlocking?.cancelAndJoin()
     }
 
+    /**
+     * The vault check runs first and the lock state is read after it, so an unlock that finished during the check
+     * wins. A failed check counts as Locked, never as NoVault, and never moves to NeedsReset: an I/O hiccup must not
+     * offer a reset. A failed check while NeedsReset is already shown keeps it.
+     */
     private suspend fun reload() {
+        val exists = try {
+            gateway.hasVault()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         val next = when {
             gateway.isUnlocked -> openState(clock() / 1000)
-            !gateway.hasVault() -> VaultUiState.NoVault
-            // a refresh (for example on return to the app) does not hide the "cannot be opened" card
-            _state.value == VaultUiState.NeedsReset -> VaultUiState.NeedsReset
+            // a refresh (for example on return to the app) or a failed check does not hide the "cannot be opened" card
+            exists != false && _state.value == VaultUiState.NeedsReset -> VaultUiState.NeedsReset
+            exists == null -> lockedState()
+            !exists -> VaultUiState.NoVault
             else -> lockedState()
         }
         setState(next)

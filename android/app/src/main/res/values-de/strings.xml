@@ -32,6 +32,7 @@
     <string name="err_rate_limited">Zu viele Versuche. Warte eine Minute und versuche es erneut.</string>
     <string name="err_token_rejected">Das Token ist falsch, benutzt oder abgelaufen. Erstelle auf der Server-Seite ein neues.</string>
     <string name="err_rejected">Der Server hat die Einrichtung abgelehnt.</string>
+    <string name="err_attestation_refused">Der Server hat die Schlüsselprüfung dieses Telefons abgelehnt. Ein neues Token hilft nicht.</string>
     <string name="approve_from">Anmeldung bei %1$s</string>
     <string name="approve_device">Gerät: %1$s</string>
     <string name="approve_location">In der Nähe von: %1$s</string>
@@ -116,6 +117,10 @@
     <string name="vault_tap_to_generate">Tippen zum Erzeugen</string>
     <string name="vault_copied">Kopiert</string>
     <string name="vault_needs_reset">Der Tresor kann nicht geöffnet werden</string>
+    <string name="vault_locked_out">Zu viele Versuche. Entsperre das Telefon mit PIN, Muster oder Passwort oder versuche es später erneut.</string>
+    <string name="vault_needs_reset_hint">Falls das öfter passiert, schließe die App ganz und öffne sie neu, bevor du einen neuen Tresor anlegst.</string>
+    <string name="vault_unlock_failed_after_prompt">Der Tresor konnte nach deiner Bestätigung nicht geöffnet werden. Versuche es erneut.</string>
+    <string name="vault_needs_reset_toast">Der Tresor kann nicht geöffnet werden. Gehe zurück zur Übersicht, um ihn wiederherzustellen.</string>
     <string name="vault_restore">Aus einer Sicherung wiederherstellen</string>
     <string name="vault_new">Neuen Tresor anlegen</string>
     <string name="vault_nudge_title">Noch keine Sicherung</string>
@@ -132,6 +137,7 @@
     <string name="vault_delete_text">%1$s löschen? Du kannst es nur aus einem Backup oder durch erneutes Hinzufügen beim Dienst zurückholen.</string>
     <string name="vault_unlock_to_save">Zum Speichern entsperren</string>
     <string name="vault_hotp_next">Nächster Code</string>
+    <string name="vault_hotp_generate">Code erzeugen</string>
     <plurals name="vault_row_description">
         <item quantity="one">%1$s, noch %2$d Sekunde</item>
         <item quantity="other">%1$s, noch %2$d Sekunden</item>
@@ -155,7 +161,7 @@
     <string name="vault_confirm_code_hint">Vergleiche diesen Code mit dem, den der Dienst anzeigt.</string>
     <string name="vault_scan_denied">Der Kamerazugriff wurde abgelehnt. Du kannst das Konto trotzdem von Hand eingeben.</string>
     <string name="vault_error_secret">Der geheime Schlüssel ist ungültig.</string>
-    <string name="vault_error_name">Gib einen Dienst oder einen Kontonamen ein.</string>
+    <string name="vault_error_name">Gib einen Kontonamen ein.</string>
     <string name="vault_error_period">Gib einen Zeitraum von 1 bis 3600 Sekunden ein.</string>
     <string name="vault_error_counter">Gib einen Zähler von 0 oder mehr ein.</string>
     <string name="settings_backup">Sicherung</string>
@@ -187,6 +193,7 @@
     <string name="backup_error_again">Die Sicherung wurde nicht gespeichert. Gib die Passphrase erneut ein und speichere noch einmal.</string>
     <string name="vault_new_failed">Der Tresor konnte nicht gelöscht werden. Versuche es noch einmal.</string>
     <string name="restore_text">Wähle die Sicherungsdatei und gib ihre Passphrase ein. Der unlesbare Tresor wird erst ersetzt, wenn du bestätigst.</string>
+    <string name="restore_text_after_reset">Der unlesbare Tresor ist schon gelöscht. Wähle die Sicherungsdatei noch einmal, um ihn wiederherzustellen.</string>
     <string name="restore_working">Wiederherstellung läuft</string>
     <string name="restore_confirm_text">Das ersetzt den unlesbaren Tresor</string>
     <string name="restore_replace">Ersetzen</string>

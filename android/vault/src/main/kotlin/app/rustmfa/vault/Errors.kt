@@ -28,9 +28,12 @@ class VaultLockedException : Exception("vault is locked")
 
 /**
  * The Keystore authentication window is not open. [lockedOut] is true when the prompt failed because biometrics are
- * locked out (too many attempts); the message is the same either way.
+ * locked out (too many attempts). [afterPrompt] is true when the prompt succeeded and the vault still needed
+ * authentication for the second time in a row (seen on API 28, where the Keystore can reject the key after a
+ * confirmed fingerprint). The message is the same in every case.
  */
-class VaultAuthRequiredException(val lockedOut: Boolean = false) : Exception("authentication required")
+class VaultAuthRequiredException(val lockedOut: Boolean = false, val afterPrompt: Boolean = false) :
+    Exception("authentication required")
 
 /** The vault blob is damaged, truncated, or not encrypted under this data key. */
 class VaultCorruptException : Exception("vault data is corrupt")

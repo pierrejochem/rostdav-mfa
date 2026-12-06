@@ -1,5 +1,6 @@
 package app.rustmfa.android.ui
 
+import app.rustmfa.android.R
 import app.rustmfa.android.crypto.FakeDeviceKey
 import app.rustmfa.android.enroll.DeviceStore
 import app.rustmfa.android.enroll.Enrollment
@@ -131,6 +132,28 @@ class OnboardingViewModelTest {
         val net = failureMessage(OnboardingState.Failed(FailureKind.Network, null))
         assertEquals(4, setOf(rate, token, lock, net).size)
         assertNotEquals(0, rate)
+    }
+
+    @Test
+    fun aRefusedAttestationHasItsOwnMessage() {
+        val v = vm(CountingApi { throw ApiError(ErrorCode.ATTESTATION_REJECTED, 400, "x") })
+        v.onLink(good)
+        v.enroll("My Pixel")
+        val s = assertIs<OnboardingState.Failed>(v.state.value)
+        assertEquals(ErrorCode.ATTESTATION_REJECTED, s.apiCode)
+        assertEquals(R.string.err_attestation_refused, failureMessage(s))
+    }
+
+    /** A Rostdav from before ATTESTATION_REJECTED (0.12.1) sends INVALID_REQUEST for a refused attestation. */
+    @Test
+    fun invalidRequestStillGivesTheTokenMessage() {
+        assertEquals(R.string.err_token_rejected, failureMessage(OnboardingState.Failed(FailureKind.Rejected, ErrorCode.INVALID_REQUEST)))
+    }
+
+    /** An app from before ATTESTATION_REJECTED parses it as UNKNOWN; that shows the general refusal. */
+    @Test
+    fun anUnknownCodeGivesTheGeneralRefusal() {
+        assertEquals(R.string.err_rejected, failureMessage(OnboardingState.Failed(FailureKind.Rejected, ErrorCode.UNKNOWN)))
     }
 
     @Test

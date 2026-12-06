@@ -81,10 +81,11 @@ class AccountSheetTest {
         rule.onNodeWithText("alice").assertIsDisplayed()
     }
 
-    @Test fun saveIsDisabledForTwoBlanks() {
+    @Test fun saveIsDisabledWithoutTheAccountName() {
         edit()
         rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
         rule.onNodeWithText("Save").assertIsEnabled()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("GitHub")
         rule.onAllNodes(hasSetTextAction())[1].performTextClearance()
         rule.onNodeWithText("Save").assertIsNotEnabled()
     }
@@ -147,10 +148,16 @@ class AccountSheetTest {
     private fun host(openId: String?) =
         show {
             var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(openId) }
+            var editing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var deleting by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
             AccountActions(
                 state = liveState.value,
                 openId = open,
                 onClose = { calls += "close"; open = null },
+                editingId = editing,
+                onEditingChange = { editing = it },
+                deletingId = deleting,
+                onDeletingChange = { deleting = it },
                 onCopy = { calls += "copy:$it" },
                 onGenerate = { calls += "generate:$it" },
                 onUpdate = { id, i, l -> calls += "update:$id:$i:$l" },
@@ -222,13 +229,24 @@ class AccountSheetTest {
         assertEquals(listOf("close"), calls)
     }
 
+    @Test fun theSheetClosesWhenItsRowVanishes() {
+        host("t1")
+        rule.onNodeWithText("Copy").assertIsDisplayed()
+        rule.runOnIdle { liveState.value = VaultUiState.Unlocked(listOf(counter)) }
+        rule.onNodeWithText("Copy").assertDoesNotExist()
+        assertEquals(listOf("close"), calls)
+    }
+
     @Test fun theEditDialogAndTypedTextSurviveRecreation() {
         val tester = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         tester.setContent {
             RustMfaTheme {
                 var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>("t1") }
+                var editing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+                var deleting by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
                 AccountActions(
-                    VaultUiState.Unlocked(listOf(github, counter)), open, { open = null }, {}, {}, { _, _, _ -> }, {},
+                    VaultUiState.Unlocked(listOf(github, counter)), open, { open = null },
+                    editing, { editing = it }, deleting, { deleting = it }, {}, {}, { _, _, _ -> }, {},
                 )
             }
         }

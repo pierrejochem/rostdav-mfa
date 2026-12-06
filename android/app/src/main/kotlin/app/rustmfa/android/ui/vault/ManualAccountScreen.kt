@@ -57,10 +57,11 @@ import app.rustmfa.vault.OtpType
 /**
  * "Enter by hand": Service, Account name, the secret (dots with a show toggle; no suggestions, no autofill: password
  * keyboard, autocorrect off, no content type set, and ContentDataType.None), TOTP or HOTP, and a collapsed Advanced section. Add is on only while
- * [form] is valid. An error shows once its field was touched. [message] is an error banner (a duplicate).
+ * [form] is valid. An error shows once its field was touched; Advanced opens by itself while it holds an error. [message] is an error banner
+ * (a duplicate). Add calls [onAdd] once and stays off until [notAdded] changes (a save that did not add, so the user may try again).
  */
 @Composable
-fun ManualAccountScreen(form: ManualAccountForm, onAdd: (OtpAccount) -> Unit, onBack: () -> Unit, message: String? = null) {
+fun ManualAccountScreen(form: ManualAccountForm, onAdd: (OtpAccount) -> Unit, onBack: () -> Unit, message: String? = null, notAdded: Int = 0) {
     // the typed secret is on this screen: it holds FLAG_SECURE itself, also on a locked vault (after a lock or a
     // process restart the root holder has let go)
     SecureWhile(true)
@@ -68,7 +69,10 @@ fun ManualAccountScreen(form: ManualAccountForm, onAdd: (OtpAccount) -> Unit, on
     var showSecret by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { showSecret = false }
     var advanced by rememberSaveable { mutableStateOf(false) }
-    var nameTouched by rememberSaveable { mutableStateOf(false) }
+    // not saveable: the form lives in a view model that a process death empties, and an empty new form has no error to show
+    var nameTouched by remember { mutableStateOf(false) }
+    // one onAdd per save; not saveable either, because a process death also ends the save
+    var submitted by remember(notAdded) { mutableStateOf(false) }
     val result = form.validate()
     val errors = (result as? FormResult.Invalid)?.errors.orEmpty()
     val valid = result is FormResult.Valid
@@ -134,18 +138,27 @@ fun ManualAccountScreen(form: ManualAccountForm, onAdd: (OtpAccount) -> Unit, on
                 ) { Text(t.name) }
             }
         }
-        TextButton(onClick = { advanced = !advanced }, modifier = Modifier.heightIn(min = 48.dp)) {
+        // an Advanced field in error stays visible, or Add would be off with no reason shown
+        val expanded = advanced || Field.Period in errors || Field.Counter in errors
+        TextButton(onClick = { advanced = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.vault_advanced))
             Spacer(Modifier.width(6.dp))
-            Icon(painterResource(if (advanced) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.size(18.dp))
         }
-        if (advanced) {
+        if (expanded) {
             Advanced(form, errors)
         }
         BrandButton(
             stringResource(R.string.vault_add_button),
-            onClick = { (form.validate() as? FormResult.Valid)?.let { onAdd(it.account) } },
-            enabled = valid,
+            onClick = {
+                if (!submitted) {
+                    (form.validate() as? FormResult.Valid)?.let {
+                        submitted = true
+                        onAdd(it.account)
+                    }
+                }
+            },
+            enabled = valid && !submitted,
             modifier = Modifier.fillMaxWidth(),
         )
         BrandButton(stringResource(R.string.back), onClick = onBack, kind = ButtonKind.Outlined, modifier = Modifier.fillMaxWidth())
