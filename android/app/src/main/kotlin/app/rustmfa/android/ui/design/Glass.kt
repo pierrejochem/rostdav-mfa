@@ -1,6 +1,10 @@
 package app.rustmfa.android.ui.design
 
+import android.content.ContentResolver
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -12,7 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,20 +34,35 @@ enum class GlassStyle { Translucent, Solid }
 fun glassStyle(sdk: Int, animationsReduced: Boolean): GlassStyle =
     if (sdk >= 30 && !animationsReduced) GlassStyle.Translucent else GlassStyle.Solid
 
+private fun readAnimationsReduced(resolver: ContentResolver): Boolean =
+    runCatching { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f) == 0f
+
+/**
+ * Whether the system animation scale is zero. The value is read again whenever the setting changes,
+ * so a running app follows the setting without being recreated.
+ */
 @Composable
-internal fun rememberGlassStyle(): GlassStyle {
+internal fun rememberAnimationsReduced(): Boolean {
     val resolver = LocalContext.current.contentResolver
-    return remember {
-        val scale = runCatching { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
-        glassStyle(Build.VERSION.SDK_INT, animationsReduced = scale == 0f)
+    var reduced by remember { mutableStateOf(readAnimationsReduced(resolver)) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = readAnimationsReduced(resolver)
+            }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        reduced = readAnimationsReduced(resolver)
+        onDispose { resolver.unregisterContentObserver(observer) }
     }
+    return reduced
 }
 
 @Composable
-internal fun animationsReduced(): Boolean {
-    val resolver = LocalContext.current.contentResolver
-    return remember { runCatching { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f) == 0f }
-}
+internal fun rememberGlassStyle(): GlassStyle = glassStyle(Build.VERSION.SDK_INT, animationsReduced = rememberAnimationsReduced())
+
+@Composable
+internal fun animationsReduced(): Boolean = rememberAnimationsReduced()
 
 @Composable
 private fun glassColors(style: GlassStyle): Pair<Color, BorderStroke?> {
