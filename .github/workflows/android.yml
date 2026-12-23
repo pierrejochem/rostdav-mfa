@@ -16,7 +16,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       # Unit tests, lint and the default (nopush) build only. The emulator tests and the fcm flavor
       # need a device and a Firebase file; see android/docs/e2e.md.
       - name: Test, lint and build
